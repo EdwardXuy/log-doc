@@ -25,6 +25,12 @@
 4. B050 虽然不崩，但 GSM8K 得分 0.0，属于另一个问题（输出/解析/模型兼容性），需要单独排查原始输出；
 5. 当前不建议把 MiMo 失败归因于模型权重文件缺失：`audio_tokenizer` 已成功补齐，server 能加载并完成 GSM8K（B050）。
 
+> **重要补充（2026-12-01 追加）：**
+> 1. B060 与 B050 不是同一条代码线：B060 是 Ascend `release/20261215`，B050 是上游 `main`，两者文件差异较大（见 §10）；
+> 2. 更关键的是，本用例实际启动参数是 `moe_a2a_backend='none'`、`enable_multimodal=None`、`mm_attention_backend=None`、`skip_server_warmup=False`，而开发启动脚本使用的是 `deepep` + `--enable-multimodal` + `--mm-attention-backend ascend_attn` + `--skip-server-warmup`；
+> 3. 如果 SR 开发 PR 是 #53839（NPUGraph-safe native W8A8/BF16 MoE EP + DP-Attention），该 PR **既不在 B050、也不在 B060**（已按符号核查）；
+> 4. 因此当前 MiMo 失败**不能直接定性为 B060 产品问题**，测试配置与开发脚本不一致是最大的混淆因素，建议先按开发脚本对齐再复跑（见 §10.5）。
+
 ---
 
 ## 2. 测试配置
@@ -383,4 +389,46 @@ python -u test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py
    - MiMo-V2.5-W8A8 在 A3-8 上推荐的官方镜像/commit 是哪一个？
    - SR 开发 PR 的具体 PR 号；
    - 如果 B060 的 release 分支改动（MegaMoE / DP row-size / MiMo 13 行差异）与 MiMo 不兼容，请给一个可用配置或回退方案。
+
+### 10.5 测试配置与开发启动脚本的差异
+
+从 server 启动日志的 `server_args` 提取到的实际值：
+
+| 参数 | 本次 CI 用例 | 开发启动脚本 | 影响 |
+|---|---|---|---|
+| `moe_a2a_backend` | **`none`** | **`deepep`** | **最大差异**；`none` 走 StandardDispatcher / native EP 路径，正是 #53839 要修的场景 |
+| `enable_multimodal` | `None` | `--enable-multimodal` | 多模态路径未显式打开 |
+| `mm_attention_backend` | `None` | `--mm-attention-backend ascend_attn` | vision/audio attention 后端不同 |
+| `skip_server_warmup` | `False` | `--skip-server-warmup` | 启动阶段会多做 warmup |
+| `max_running_requests` | 默认 | `64` | 并发不同 |
+| `cuda_graph_bs_decode` | 默认 | `1 2 4 8 16 24 32` | decode graph 桶不同 |
+| `disable_radix_cache` | `False` | `--disable-radix-cache` | 缓存行为不同 |
+| `base_gpu_id` | 0 | 8 | 本地多实例场景不同 |
+| `attn_dp_size` | 2 | 2（`--dp-size 2 --enable-dp-attention`） | 一致 |
+| `mm_enable_dp_encoder` | True | True | 一致 |
+| `quantization` / EAGLE 参数 | modelslim / EAGLE | modelslim / EAGLE | 一致 |
+
+**结论：本次 CI 用例并没有按开发启动脚本的配置跑。**
+
+- 开发脚本用 `deepep`；
+- CI 用例实际用 `moe_a2a_backend='none'`；
+- 如果 SR 开发 PR 是 #53839（NPUGraph-safe native W8A8/BF16 MoE EP + DP-Attention），它针对的正是 `none` 路径，而 **B050/B060 都不包含该 PR**；
+- 因此 B060 的 device error 很可能是“未合入 SR PR + 使用了 PR 目标路径”导致的，而不是 B060 镜像本身的问题。
+
+### 10.6 下一步优先级（修正）
+
+1. **先对齐开发启动脚本，在 B060 上重跑 MiMo**：
+   - `--moe-a2a-backend deepep`
+   - `--enable-multimodal`
+   - `--mm-attention-backend ascend_attn`
+   - `--skip-server-warmup`
+   - `--max-running-requests 64`
+   - `--cuda-graph-bs-decode 1 2 4 8 16 24 32`
+   - `--disable-radix-cache`
+2. 如果对齐后 B060 仍报 `507057 / 507035`，再按 §10.4 做同分支镜像对照或 commit bisect；
+3. B050 的 0.0 在配置对齐后再判断；如果仍为 0.0，再抓单题原始输出确认是解析问题还是模型输出问题；
+4. 向开发确认 SR PR 的具体编号：
+   - 如果是 #50691：B050 不包含，B060 包含；
+   - 如果是 #53839：B050 和 B060 都不包含；
+   - 如果是其它 PR：需要 PR 号做逐文件核查。
 
