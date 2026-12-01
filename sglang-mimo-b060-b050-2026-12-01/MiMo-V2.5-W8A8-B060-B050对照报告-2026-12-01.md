@@ -28,8 +28,8 @@
 > **重要补充（2026-12-01 追加）：**
 > 1. B060 与 B050 不是同一条代码线：B060 是 Ascend `release/20261215`，B050 是上游 `main`，两者文件差异较大（见 §10）；
 > 2. 更关键的是，本用例实际启动参数是 `moe_a2a_backend='none'`、`enable_multimodal=None`、`mm_attention_backend=None`、`skip_server_warmup=False`，而开发启动脚本使用的是 `deepep` + `--enable-multimodal` + `--mm-attention-backend ascend_attn` + `--skip-server-warmup`；
-> 3. 如果 SR 开发 PR 是 #53839（NPUGraph-safe native W8A8/BF16 MoE EP + DP-Attention），该 PR **既不在 B050、也不在 B060**（已按符号核查）；
-> 4. 因此当前 MiMo 失败**不能直接定性为 B060 产品问题**，测试配置与开发脚本不一致是最大的混淆因素，建议先按开发脚本对齐再复跑（见 §10.5）。
+> 3. SR GraphBackend PR 是 **#47173**，已于 2026-11-02 合入，**B050/B060 都包含**（已按 `npu_graph_runner.py` 删除、`capture_profile.py` 新增核查）；
+> 4. 当前最大的混淆因素是测试配置与开发脚本不一致：CI 用例实际用 `moe_a2a_backend='none'`、`enable_multimodal=None`、`mm_attention_backend=None`，开发脚本用 `deepep` + `--enable-multimodal` + `--mm-attention-backend ascend_attn`；已按开发脚本对齐并触发 B060 重跑（见 §10.5 / §10.6）。
 
 ---
 
@@ -342,53 +342,49 @@ python -u test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py
 - 但 B060 多了 release 分支上的后续改动，尤其是 `ascend_ops.py` 的 MegaMoE/fused_op 和 DP row-size 逻辑；
 - `mimo_v2.py` 也有 13 行差异，说明 MiMo 代码本身也不是同一版本。
 
-### 10.3 B050 是否包含 MiMo 用例对应的 SR 开发 PR
+### 10.3 SR GraphBackend PR #47173 的包含性核查（修正）
 
-我们按两个最可能的 SR 相关 PR 做了核查：
-
-#### 候选 1：#50691（MegaMoE fused_op，已合入）
-
-- PR：https://github.com/sgl-project/sglang/pull/50691
-- 合入时间：2026-11-26
+- PR：https://github.com/sgl-project/sglang/pull/47173
+- 标题：`[Refactor] [NPU] graph: Remove the NPU graph runner`
+- 合入时间：2026-11-02
 - 核查结果：
-  - B050 commit 是 2026-11-20，**早于 #50691 合入**；
-  - B050 `ascend_ops.py` 没有 `_MegaMoEState` / `_init_fused_op`；
-  - B060 `ascend_ops.py` 有这些符号。
-- 结论：**B050 不包含 #50691，B060 包含。**
+  - B050 commit 是 2026-11-20，B060 commit 是 2026-11-27，均晚于 #47173；
+  - `npu_graph_runner.py` 在 B050/B060 中**都已不存在**（被 #47173 删除）；
+  - `capture_profile.py` 在 B050/B060 中**都存在**（#47173 新增）；
+  - `multi_layer_eagle_draft_extend_cuda_graph_runner.py` 在 B050/B060 中都存在。
+- 结论：**B050 和 B060 都包含 SR GraphBackend PR #47173。**
 
-#### 候选 2：#53839（NPUGraph-safe W8A8/BF16 MoE EP + DP-Attention）
+补充说明：
 
-- PR：https://github.com/sgl-project/sglang/pull/53839
-- 状态：open，未合入 main
-- 核查结果：
-  - 该 PR 引入的 `mask_dp_max_len_pad_rows`、`_resolve_layer_ep_placement` 在 B050 和 B060 中**都不存在**；
-- 结论：**B050 不包含 #53839，B060 也不包含 #53839。**
+- #50691（MegaMoE fused_op，2026-11-26 合入）和 #53839（NPUGraph-safe native W8A8/BF16 MoE EP + DP-Attention，open）**不是 SR GraphBackend PR**；
+- 它们是 B060 release 分支上的其它改动/相邻 PR：
+  - #50691：B050（11-20）不包含，B060 包含；
+  - #53839：B050 和 B060 都不包含（按 `mask_dp_max_len_pad_rows` / `_resolve_layer_ep_placement` 符号核查）。
+- 之前把 #50691/#53839 当作 SR PR 的判断不正确，已修正。
 
-#### 结论
+### 10.4 对 MiMo 结论的影响（修正）
 
-- 如果你说的 SR 开发 PR 是 **#50691**：B050 不包含，B060 包含；
-- 如果是 **#53839**：两个镜像都不包含；
-- 如果是其它 PR：请给具体 PR 号，我们可以按 commit / 文件逐项比对。
+1. **B060 与 B050 的差异不是 SR GraphBackend PR**
+   - SR PR #47173 两个镜像都有；
+   - 差异来自 release 分支的后续改动（MegaMoE、DP row-size、MiMo 13 行差异等），以及上游 main 与 Ascend release 的版本差。
 
-### 10.4 对 MiMo 结论的影响
+2. **B060 device error 仍可能是 release 分支其它改动导致**
+   - 不能直接归因于“B060 镜像/CANN”；
+   - 也不能归因于 SR GraphBackend PR（两边都有）。
 
-1. **B060 的 device error 不能直接归因于“B060 镜像/CANN”**
-   - B060 相比 B050 多了 release 分支的代码改动（MegaMoE、DP row-size、MiMo 代码差异等）；
-   - device error 可能来自这些代码改动，而不是镜像本身。
+3. **B050 的 0.0 不能当作“B050 通过”**
+   - B050 是上游 main 的旧 commit，且本次用例配置与开发脚本不一致（见 §10.5）；
+   - 0.0 更可能是旧代码/配置不匹配，而不是模型精度真实为 0。
 
-2. **B050 的 0.0 也不能当作“B050 通过”**
-   - B050 是上游 main 的旧 commit，可能缺少 Ascend 的 MiMo 适配/修复；
-   - 0.0 更像是 B050 代码与 MiMo 用例不兼容，而不是模型精度真实为 0。
+4. **要得到干净对照，建议：**
+   - 用同一 B060 release commit，隔离 `--moe-a2a-backend deepep` vs `none`、`--enable-multimodal` 等配置；
+   - 或从 release 分支 11-20 到 11-27 做 commit bisect；
+   - 或按开发脚本对齐配置后复跑（正在做，见 §10.6）。
 
-3. **要得到干净的对照，建议二选一**
-   - 用同一 Ascend release 分支（`6c552cc0`）构建两个镜像：一个包含 SR PR，一个 revert SR PR；
-   - 或在 B060 上通过配置隔离 MegaMoE/fused_op（例如 `--moe-a2a-backend deepep` 或关闭 fused_op），对比 device error 是否消失；
-   - 或者从 release 分支 11-20 到 11-27 之间做 commit bisect。
-
-4. **请开发确认**
-   - MiMo-V2.5-W8A8 在 A3-8 上推荐的官方镜像/commit 是哪一个？
-   - SR 开发 PR 的具体 PR 号；
-   - 如果 B060 的 release 分支改动（MegaMoE / DP row-size / MiMo 13 行差异）与 MiMo 不兼容，请给一个可用配置或回退方案。
+5. **请开发确认**
+   - MiMo-V2.5-W8A8 在 A3-8 上推荐的官方镜像/commit；
+   - B060 release 分支中 MegaMoE / DP row-size / MiMo 13 行差异是否会影响 MiMo；
+   - 如果影响，请给可用配置或回退方案。
 
 ### 10.5 测试配置与开发启动脚本的差异
 
@@ -396,7 +392,7 @@ python -u test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py
 
 | 参数 | 本次 CI 用例 | 开发启动脚本 | 影响 |
 |---|---|---|---|
-| `moe_a2a_backend` | **`none`** | **`deepep`** | **最大差异**；`none` 走 StandardDispatcher / native EP 路径，正是 #53839 要修的场景 |
+| `moe_a2a_backend` | **`none`** | **`deepep`** | **最大差异**；`none` 走 StandardDispatcher / native EP 路径，与开发脚本的 deepep 完全不同 |
 | `enable_multimodal` | `None` | `--enable-multimodal` | 多模态路径未显式打开 |
 | `mm_attention_backend` | `None` | `--mm-attention-backend ascend_attn` | vision/audio attention 后端不同 |
 | `skip_server_warmup` | `False` | `--skip-server-warmup` | 启动阶段会多做 warmup |
@@ -410,25 +406,19 @@ python -u test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py
 
 **结论：本次 CI 用例并没有按开发启动脚本的配置跑。**
 
-- 开发脚本用 `deepep`；
-- CI 用例实际用 `moe_a2a_backend='none'`；
-- 如果 SR 开发 PR 是 #53839（NPUGraph-safe native W8A8/BF16 MoE EP + DP-Attention），它针对的正是 `none` 路径，而 **B050/B060 都不包含该 PR**；
-- 因此 B060 的 device error 很可能是“未合入 SR PR + 使用了 PR 目标路径”导致的，而不是 B060 镜像本身的问题。
+- 开发脚本用 `deepep` + 显式多模态 + FIA env；
+- 旧 CI 用例实际用 `moe_a2a_backend='none'`、`enable_multimodal=None`、`mm_attention_backend=None`、`skip_server_warmup=False`；
+- #53839 虽然也涉及 `none` 路径，但它不是 SR GraphBackend PR，且两个镜像都不包含；
+- 因此旧结果不能直接定性为 B060 产品问题。
 
-### 10.6 下一步优先级（修正）
+### 10.6 下一步优先级（已执行）
 
-1. **先对齐开发启动脚本，在 B060 上重跑 MiMo**：
-   - `--moe-a2a-backend deepep`
-   - `--enable-multimodal`
-   - `--mm-attention-backend ascend_attn`
-   - `--skip-server-warmup`
-   - `--max-running-requests 64`
-   - `--cuda-graph-bs-decode 1 2 4 8 16 24 32`
-   - `--disable-radix-cache`
+1. **已按开发启动脚本对齐用例并触发 B060 重跑**：
+   - 用例：`test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py`
+   - 对齐项：`--moe-a2a-backend deepep`、`--enable-multimodal`、`--mm-attention-backend ascend_attn`、`--skip-server-warmup`、`--max-running-requests 64`、`--cuda-graph-bs-decode 1 2 4 8 16 24 32`、`--disable-radix-cache`，以及 FIA / DEEPEP 环境变量；
+   - run：https://github.com/Ascend/sglang/actions/runs/46571760797
+   - job：https://github.com/Ascend/sglang/actions/runs/46571760797/job/142384407719
 2. 如果对齐后 B060 仍报 `507057 / 507035`，再按 §10.4 做同分支镜像对照或 commit bisect；
 3. B050 的 0.0 在配置对齐后再判断；如果仍为 0.0，再抓单题原始输出确认是解析问题还是模型输出问题；
-4. 向开发确认 SR PR 的具体编号：
-   - 如果是 #50691：B050 不包含，B060 包含；
-   - 如果是 #53839：B050 和 B060 都不包含；
-   - 如果是其它 PR：需要 PR 号做逐文件核查。
+4. SR GraphBackend PR #47173 已确认两个镜像都包含，不再是待确认项。
 
