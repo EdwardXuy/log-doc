@@ -293,3 +293,94 @@ python -u test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py
 1. 开发先看 B060 的 `507057 / 507035`，重点 `mimo_v2.py` → `ascend_backend.forward_extend`；
 2. 在 B050 上补一条单 prompt 原始 completion，确认 0.0 是解析问题还是模型输出问题；
 3. 确认 MiMo 在 B060 是否支持；如果不支持，本轮 CI 不再继续跑 MiMo。
+
+---
+
+## 10. 补充：B050 / B060 镜像来源与 SR PR 核查（2026-12-01）
+
+> 这一节是收到镜像元数据后补做的代码线核查。**结论：B050 与 B060 不是同一条代码线，B050 不能作为“只换镜像”的干净对照。**
+
+### 10.1 两个镜像的来源
+
+| 项 | B060 | B050 |
+|---|---|---|
+| 镜像 tag | `cann9.2.0-a3-B060` | `cann9.2.0-950-B050`（你提供的元数据） |
+| 构建时间 | 2026-11-28 10:23 | 2026-11-20 16:51 |
+| commit | `6c552cc0f1d1d8961f8d2fcc761d5844dda9913d` | `f6726b4caa0ea8215aa12acae3f00847cad4f97a` |
+| branch | `release/20261215` | `main` |
+| remote | `https://github.com/Ascend/sglang` | `https://github.com/sgl-project/sglang` |
+| commit date | 2026-11-27 20:34 | 2026-11-20 16:23 |
+
+注意：
+
+- 你贴的是 `950-B050`（A5）的元数据；我们实际跑 MiMo 的是 `a3-B050`。
+  如果 `a3-B050` 的 commit 不是 `f6726b4c`，下面的差异需要按实际 tag 重新核对；
+- B060 是 Ascend release 分支，B050 是上游 main；两者不是简单的“同一份代码换镜像”。
+
+### 10.2 关键文件差异
+
+以你提供的两个 commit 对比：
+
+| 文件 | B050 | B060 | 差异 |
+|---|---|---|---|
+| `ascend_ops.py` | 24221 B | 29599 B | B060 **+140 / −7**，包含 `_MegaMoEState`、`_init_fused_op`、`max_prefill_buffer_tokens`、DP row-size 等 |
+| `mimo_v2.py` | 72139 B | 71565 B | B060 少 13 行（`get_input_embedding`、`block_k` 等） |
+| `breakable_cuda_graph_backend.py` | 12487 B | 13140 B | B060 更新 |
+| `prefill_cuda_graph_runner.py` | 117076 B | 121545 B | B060 更新 |
+| `moe_runner/ascend.py` | 25563 B | 27115 B | B060 更新 |
+| `breakable_npu_graph_backend.py` | 3926 B | 3926 B | 相同 |
+
+说明：
+
+- 基础 GraphBackend 重构在两个镜像里都有（`breakable_npu_graph_backend.py` 完全一致）；
+- 但 B060 多了 release 分支上的后续改动，尤其是 `ascend_ops.py` 的 MegaMoE/fused_op 和 DP row-size 逻辑；
+- `mimo_v2.py` 也有 13 行差异，说明 MiMo 代码本身也不是同一版本。
+
+### 10.3 B050 是否包含 MiMo 用例对应的 SR 开发 PR
+
+我们按两个最可能的 SR 相关 PR 做了核查：
+
+#### 候选 1：#50691（MegaMoE fused_op，已合入）
+
+- PR：https://github.com/sgl-project/sglang/pull/50691
+- 合入时间：2026-11-26
+- 核查结果：
+  - B050 commit 是 2026-11-20，**早于 #50691 合入**；
+  - B050 `ascend_ops.py` 没有 `_MegaMoEState` / `_init_fused_op`；
+  - B060 `ascend_ops.py` 有这些符号。
+- 结论：**B050 不包含 #50691，B060 包含。**
+
+#### 候选 2：#53839（NPUGraph-safe W8A8/BF16 MoE EP + DP-Attention）
+
+- PR：https://github.com/sgl-project/sglang/pull/53839
+- 状态：open，未合入 main
+- 核查结果：
+  - 该 PR 引入的 `mask_dp_max_len_pad_rows`、`_resolve_layer_ep_placement` 在 B050 和 B060 中**都不存在**；
+- 结论：**B050 不包含 #53839，B060 也不包含 #53839。**
+
+#### 结论
+
+- 如果你说的 SR 开发 PR 是 **#50691**：B050 不包含，B060 包含；
+- 如果是 **#53839**：两个镜像都不包含；
+- 如果是其它 PR：请给具体 PR 号，我们可以按 commit / 文件逐项比对。
+
+### 10.4 对 MiMo 结论的影响
+
+1. **B060 的 device error 不能直接归因于“B060 镜像/CANN”**
+   - B060 相比 B050 多了 release 分支的代码改动（MegaMoE、DP row-size、MiMo 代码差异等）；
+   - device error 可能来自这些代码改动，而不是镜像本身。
+
+2. **B050 的 0.0 也不能当作“B050 通过”**
+   - B050 是上游 main 的旧 commit，可能缺少 Ascend 的 MiMo 适配/修复；
+   - 0.0 更像是 B050 代码与 MiMo 用例不兼容，而不是模型精度真实为 0。
+
+3. **要得到干净的对照，建议二选一**
+   - 用同一 Ascend release 分支（`6c552cc0`）构建两个镜像：一个包含 SR PR，一个 revert SR PR；
+   - 或在 B060 上通过配置隔离 MegaMoE/fused_op（例如 `--moe-a2a-backend deepep` 或关闭 fused_op），对比 device error 是否消失；
+   - 或者从 release 分支 11-20 到 11-27 之间做 commit bisect。
+
+4. **请开发确认**
+   - MiMo-V2.5-W8A8 在 A3-8 上推荐的官方镜像/commit 是哪一个？
+   - SR 开发 PR 的具体 PR 号；
+   - 如果 B060 的 release 分支改动（MegaMoE / DP row-size / MiMo 13 行差异）与 MiMo 不兼容，请给一个可用配置或回退方案。
+
