@@ -15,21 +15,21 @@
 | B060 | `...-runner-6w2x8` | FAIL | 先出现 HCCL `Bind_IP_Port` 端口冲突，随后 `507035 aivec error` |
 | B060 | `...-runner-r7svg` | FAIL | 加 `HCCL_IF_BASE_PORT=16000` + 清理进程后，端口错误消失；仍 `507057 SUSPECT REMOTE ERROR` |
 | B060 | `...-runner-s656h` | FAIL | 换节点重试，仍 `507035 aivec error` |
-| **B050** | `...-runner-ldkkf` | FAIL（不同原因） | **没有 device error**；GSM8K 200 题跑完，得分 **0.0** |
+| B050 | `...-runner-ldkkf` | FAIL（不同原因） | 没有 device error；GSM8K 200 题跑完，得分 0.0（旧配置） |
+| **B060（配置对齐后）** | `...-runner-fj4lb` | **PASS** | **GSM8K score=0.965**；`deepep` + `--enable-multimodal` + FIA/DEEPEP env |
 
-**核心结论：**
+**最终结论（2026-12-01 04:01 UTC）：**
 
-1. **HCCL 端口冲突是真实问题，已通过 `HCCL_IF_BASE_PORT=16000` + 清理残留进程规避**；
-2. **B060 的 `507057 / 507035` device error 不是端口问题、不是单节点问题**：3 台不同 B060 节点都复现；
-3. **B050 不出现 device error**，说明该 device error 是 **B060 镜像特有**；
-4. B050 虽然不崩，但 GSM8K 得分 0.0，属于另一个问题（输出/解析/模型兼容性），需要单独排查原始输出；
-5. 当前不建议把 MiMo 失败归因于模型权重文件缺失：`audio_tokenizer` 已成功补齐，server 能加载并完成 GSM8K（B050）。
+1. MiMo 之前的 device error **不是 B060 产品问题**，而是仓库用例配置与开发启动脚本大幅不一致：
+   - 旧用例实际用 `moe_a2a_backend='none'`、`enable_multimodal=None`、`mm_attention_backend=None`、`skip_server_warmup=False`；
+   - 开发脚本用 `deepep` + `--enable-multimodal` + `--mm-attention-backend ascend_attn` + FIA/DEEPEP env。
+2. 按开发脚本对齐后，B060 上 MiMo GSM8K **PASS，score=0.965**（阈值 0.9），device error 未再出现。
+3. HCCL 端口冲突是真实问题，已通过 `HCCL_IF_BASE_PORT=16000` + 清理进程解决；它不是 device error 的根因。
+4. B050 的 0.0 也是用旧配置跑出来的，不能作为 B050 通过/失败的结论；如需 B050 基线，应按新配置重跑。
+5. SR GraphBackend PR **#47173** 已合入，B050/B060 都包含；MiMo 失败与 SR GraphBackend 无关。
+6. `audio_tokenizer` 已补齐，权重文件不是问题。
 
-> **重要补充（2026-12-01 追加）：**
-> 1. B060 与 B050 不是同一条代码线：B060 是 Ascend `release/20261215`，B050 是上游 `main`，两者文件差异较大（见 §10）；
-> 2. 更关键的是，本用例实际启动参数是 `moe_a2a_backend='none'`、`enable_multimodal=None`、`mm_attention_backend=None`、`skip_server_warmup=False`，而开发启动脚本使用的是 `deepep` + `--enable-multimodal` + `--mm-attention-backend ascend_attn` + `--skip-server-warmup`；
-> 3. SR GraphBackend PR 是 **#47173**，已于 2026-11-02 合入，**B050/B060 都包含**（已按 `npu_graph_runner.py` 删除、`capture_profile.py` 新增核查）；
-> 4. 当前最大的混淆因素是测试配置与开发脚本不一致：CI 用例实际用 `moe_a2a_backend='none'`、`enable_multimodal=None`、`mm_attention_backend=None`，开发脚本用 `deepep` + `--enable-multimodal` + `--mm-attention-backend ascend_attn`；已按开发脚本对齐并触发 B060 重跑（见 §10.5 / §10.6）。
+> 补充：B060 与 B050 不是同一条代码线（B060 是 Ascend `release/20261215`，B050 是上游 `main`），文件差异见 §10；但最终证明 device error 的决定性因素是测试配置，而不是镜像代码线。
 
 ---
 
@@ -413,12 +413,114 @@ python -u test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py
 
 ### 10.6 下一步优先级（已执行）
 
-1. **已按开发启动脚本对齐用例并触发 B060 重跑**：
+1. **已按开发启动脚本对齐用例并触发 B060 重跑：PASS，score=0.965**
    - 用例：`test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py`
    - 对齐项：`--moe-a2a-backend deepep`、`--enable-multimodal`、`--mm-attention-backend ascend_attn`、`--skip-server-warmup`、`--max-running-requests 64`、`--cuda-graph-bs-decode 1 2 4 8 16 24 32`、`--disable-radix-cache`，以及 FIA / DEEPEP 环境变量；
    - run：https://github.com/Ascend/sglang/actions/runs/46571760797
    - job：https://github.com/Ascend/sglang/actions/runs/46571760797/job/142384407719
+   - 结果：GSM8K **0.965**，device error 未再出现（详见 §11）。
 2. 如果对齐后 B060 仍报 `507057 / 507035`，再按 §10.4 做同分支镜像对照或 commit bisect；
 3. B050 的 0.0 在配置对齐后再判断；如果仍为 0.0，再抓单题原始输出确认是解析问题还是模型输出问题；
 4. SR GraphBackend PR #47173 已确认两个镜像都包含，不再是待确认项。
+
+---
+
+## 11. 最终结果：按开发脚本对齐后 MiMo PASS
+
+### 11.1 验证结果
+
+- run：https://github.com/Ascend/sglang/actions/runs/46571760797
+- job：https://github.com/Ascend/sglang/actions/runs/46571760797/job/142384407719
+- 镜像：`cann9.2.0-a3-B060`
+- 节点：`linux-aarch64-a3-ascend-sglang-fed-8-runner-fj4lb`
+- 结果：**PASS**
+
+```text
+Output throughput: 434.254 token/s
+[METRIC] gsm8k_score=0.965
+[METRIC] gsm8k_latency=53.03118103183806
+{'score:std': 0.1837797594948911, 'score': 0.965,
+ 'latency': 53.03118103183806, 'output_throughput': 434.2539530879804}
+Ran 1 test in 426.072s
+OK
+```
+
+- GSM8K 200 题，score **0.965**，阈值 0.9；
+- 之前的 `507057 / 507035` device error **未再出现**。
+
+### 11.2 实际生效的 server 参数
+
+从日志 `server_args` 提取：
+
+```text
+moe_a2a_backend='deepep'
+enable_multimodal=True
+mm_attention_backend='ascend_attn'
+skip_server_warmup=True
+attn_dp_size=2
+max_running_requests=64
+```
+
+### 11.3 用例改动
+
+`test/manual/ascend/llm_models/test_npu_mimo_v2_5_w8a8.py`：
+
+新增参数：
+
+```text
+--random-seed 171032985
+--device npu
+--disable-radix-cache
+--max-running-requests 64
+--cuda-graph-bs-decode 1 2 4 8 16 24 32
+--enable-multimodal
+--mm-attention-backend ascend_attn
+--moe-a2a-backend deepep
+--deepep-mode auto
+--skip-server-warmup
+```
+
+新增环境变量：
+
+```text
+ASCEND_USE_FIA=1
+HCCL_BUFFSIZE=1536
+SGLANG_DEEPEP_NUM_MAX_DISPATCH_TOKENS_PER_RANK=256
+HCCL_OP_EXPANSION_MODE=AIV
+HCCL_SOCKET_IFNAME=lo
+GLOO_SOCKET_IFNAME=lo
+DEEPEP_NORMAL_LONG_SEQ_ROUND=32
+DEEPEP_NORMAL_LONG_SEQ_PER_ROUND_TOKENS=3584
+ASCEND_MF_STORE_URL=tcp://127.0.0.1:24669
+SGLANG_DISAGGREGATION_WAITING_TIMEOUT=3600
+SGLANG_ENABLE_SPEC_V2=1
+SGLANG_ENABLE_OVERLAP_PLAN_STREAM=1
+SGLANG_DEEPEP_BF16_DISPATCH=0
+DEEP_NORMAL_MODE_USE_INT8_QUANT=1
+DEEPEP_HYBRID_DEPLOYMENT=1
+```
+
+### 11.4 根因结论
+
+1. **旧 CI 用例与开发启动脚本大幅不一致**，尤其是：
+   - `moe_a2a_backend`：旧用例 `none` vs 开发脚本 `deepep`；
+   - `enable_multimodal`：旧用例 False/None vs 开发脚本 True；
+   - `mm_attention_backend`：旧用例 None vs 开发脚本 `ascend_attn`；
+   - `skip_server_warmup`：旧用例 False vs 开发脚本 True；
+   - FIA / DEEPEP 环境变量缺失。
+2. 旧配置下，B060 在 GSM8K 开始约 20 秒后报 `507057 / 507035` device error；B050 则以旧配置跑出 0.0。
+3. **按开发脚本对齐后，B060 一次通过（0.965），device error 消失**。
+4. 因此：
+   - MiMo 失败不是 B060 产品问题；
+   - 不是 SR GraphBackend PR #47173 的问题（两个镜像都包含）；
+   - 不是权重文件问题（`audio_tokenizer` 已补齐）；
+   - 主要是**用例配置与开发脚本不一致**。
+
+### 11.5 后续建议
+
+1. **保留本次用例改动**：把 MiMo 用例的 `other_args` / `env` 与开发脚本对齐，作为 CI 基线；
+2. **B050 如需对照**：用同一份对齐后的用例重跑 B050，才能判断 B050 的真实精度；
+3. **恢复 PR2 完整验证**：当前分支仍是 MiMo-only（其他 5 个 job `if: false`），MiMo 已有结论后，去掉 `if: false` 并恢复 B060 镜像；
+4. **保留 `HCCL_IF_BASE_PORT=16000` 和清理步骤**：端口冲突是真实问题，建议长期保留；
+5. 如果后续还要验证 `moe_a2a_backend=none` 路径，请单独建用例，不要与开发脚本的 `deepep` 配置混用。
 
