@@ -12,7 +12,7 @@
 
 1. **PR #1142 共 102 个 job：89 成功、13 失败。** 13 个失败中，11 个是 CANN 9.2.0 测试 job，1 个是 CANN 9.1.0 indexer/950（`test_qsa_topk` 断言失败，与 9.2 无关），1 个是汇总门禁 `finish`（因上游失败而失败）。**4 个 9.2.0 wheel 构建 job 全部成功**。
 2. **Daily A5（950）跑完了，8 个测试文件失败 / 共 203 个文件，195 通过。** 失败为：2 个编译/运行期问题（Triton/BiSheng 编译器、算子显式拒绝 9.2）、4 个精度问题、2 个 AICore 超时。
-3. **Daily A3 没有跑完，原因是 job 级 180 分钟超时。** 9.2.0 在 A3 上仅环境准备就用了 **29.9 分钟**（9.1.0 为 16.3 分钟）；测试跑到 `moe/lplb/test_lplb_solve_ipm.py` 时已用 148 分钟，该文件又极慢（A5 上单文件 54.5 分钟），最终 180 分钟被 runner 杀掉。结果：**163 个文件被尝试、154 通过、8 失败、1 个未跑完（lplb_solve_ipm）、41 个文件完全未执行**。
+3. **Daily A3 没有跑完，直接原因是 job 级 180 分钟超时，根因是 CANN 9.2 下 `solve_ipm` 选中了 `solve_ipm_cann92`（`tl.static_range` 全展开），48×82 形状的 Triton-Ascend 编译时间爆炸。** 9.2.0 在 A3 上仅环境准备就用了 **29.9 分钟**（9.1.0 为 16.3 分钟）；测试跑到 `moe/lplb/test_lplb_solve_ipm.py` 时已用 148 分钟，该文件在 A5 上单文件 **54.5 分钟**、A3 上 **79 分钟仍未结束**，最终 180 分钟被 runner 杀掉。结果：**163 个文件被尝试、154 通过、8 失败、1 个未跑完（lplb_solve_ipm）、41 个文件完全未执行**。详见 4.3。
 4. **PR 与 Daily 的失败用例一致**：
    - A5/950：两边失败文件集合**完全相同**（8 个文件、8 个 case）。
    - A3：在双方都执行的文件范围内，失败文件集合**完全相同**（8 个文件）；PR 额外在 `moe` 组遇到 60 分钟步骤超时（同样卡在 `test_lplb_solve_ipm.py`），Daily 则因 180 分钟超时未跑到后续 group。
@@ -138,6 +138,49 @@ A3 job 时间线（CANN 9.2.0）：
 
 > 注：A3 共 204 个测试文件；163 被尝试（154 通过 + 8 失败 + 1 未跑完），41 个未执行。A5 因跳过 `sample/test_markov_sample_step_triton.py`，共 203 个文件。
 
+### 4.3 根因定位：`solve_ipm` 的 9.2 实现编译爆炸
+
+先排除两个常见误解：
+
+- **不是"矩阵新增 9.2 job 导致整体时长翻倍"。** GitHub Actions 的 `timeout-minutes` 是 per-job 计时，新增矩阵项只会多一个并行 job，不会延长其他 job 的预算。本次 Daily 的 A3 9.1/9.2 也是同时启动（03:41:12 / 03:41:07），不存在排队。
+- **不是"测试数据太大 / 用例太多"。** 该文件的最大 LP 形状只有 48×82，单次数值计算是微秒级；异常耗时发生在 Triton kernel 编译阶段。
+
+实际耗时对比：
+
+| 环境 | `test_lplb_solve_ipm.py` 开始时间 | 耗时 / 结果 |
+| --- | --- | --- |
+| A5 / CANN 9.2.0 | 05:06:07 | 54.5 min，5 passed + 1 failed，文件结束 |
+| A3 / CANN 9.2.0 | 05:21:56 | >79 min，06:41 被 job 超时杀掉，文件未结束 |
+| A3 / CANN 9.1.0 | — | 使用 rolled `tl.range` 实现，未出现单文件超时；Daily 9.1.0/A3 的完整测试阶段 130 min 跑完 204 个文件 |
+
+调用链与代码证据：
+
+1. `auto` 在 9.2 上固定选择 `triton_cann920`，而不是原有 `triton`：
+   [operators/moe/lplb/solve_ipm.py L11-15](file:///d:/debug-sgl-kernel-npu/sgl-kernel-npu-repo/python/sgl_kernel_npu/sgl_kernel_npu/operators/moe/lplb/solve_ipm.py#L11-L15)
+
+   ```python
+   backend = "triton_cann920" if cann_version.startswith("9.2.") else "triton"
+   ```
+
+2. 原有 `ipm_kernel` 使用滚动的 `tl.range`，代码注释已经明确记录展开版本的编译代价：
+   [implementation/triton/moe/lplb/solve_ipm.py L95-97](file:///d:/debug-sgl-kernel-npu/sgl-kernel-npu-repo/python/sgl_kernel_npu/sgl_kernel_npu/implementation/triton/moe/lplb/solve_ipm.py#L95-L97)
+
+   > `tl.range` keeps the sweep a rolled loop: unrolling it with `tl.static_range` makes Triton-Ascend compilation of the 48x82 production shape take over 15 minutes instead of a few seconds.
+
+3. 9.2 的 `ipm_kernel_cann92` 却用 `tl.static_range` 把正向消元（`NC` 次）和反向回代（`NC` 次）完全展开：
+   [implementation/triton/moe/lplb/solve_ipm.py L305-L329](file:///d:/debug-sgl-kernel-npu/sgl-kernel-npu-repo/python/sgl_kernel_npu/sgl_kernel_npu/implementation/triton/moe/lplb/solve_ipm.py#L305-L329)
+   - 48×82 用例的 `NC=48`，每个 barrier iteration 会展开 96 段矩阵更新；`NUM_ITERS=5` 再叠加 5 次，MLIR 体量呈数量级增长。
+4. `pytest.ini` 默认 `-m "not extra_checks"`，且 `run_kernel_tests.sh` 使用 `-x`。因此该文件实际只执行 6 个用例（5 个参数化用例 + `test_solve_ipm_converging_instance`），其中 5 个参数组合各自生成一个特化 kernel。A5 日志中的 `.....F` 正好对应"5 个参数化用例通过、converging 用例失败后停止"。
+5. 因此 54.5/79 分钟主要消耗在 **48×82 特化 kernel 的编译**，而不是测试本身的数值计算。9.1 使用 rolled 循环，所以不会触发这个问题。
+6. 该 9.2 变体不只是慢，精度也不对：`test_solve_ipm_converging_instance` 在 9.2 上 7/7 mismatch、max abs 0.5，符合"`auto` 返回全 0.5 未收敛哨兵"的特征。说明 `triton_cann920` 实现本身尚未验证充分。
+7. 该实现来自已合入的 #1049（提交 `3ca921d`），不是本 PR 引入；本 PR 只是第一次在 kernel CI 中启用 CANN 9.2，把它暴露出来。
+
+为什么 A5 看起来"没问题"：
+
+- A5 同样慢：同一文件耗时 54.5 分钟；同样有 converging instance 精度失败。A5 的 9.2 job 也因此在 148 分钟才结束。
+- A5 的预算刚好够：环境准备 26 min + 测试 120.6 min = 148 min < 180 min；A3 的准备阶段 29.9 min（比 A5 多约 3.9 min），同一个 unrolled kernel 在 aarch64 上编译更慢（79 min 仍未完成），于是顶破 180 min。
+- 结论：A5 不是没有该问题，只是没有触发超时；换更慢的 runner 或多一个参数组合同样会超时。
+
 ---
 
 ## 5. PR 流水线 9.2.0 失败明细
@@ -216,16 +259,21 @@ A3 job 时间线（CANN 9.2.0）：
 | AICore 507014/507015 | `test_sgemmc_expand.py`、`test_sgemmc_shrink.py`（A3/950）、`test_flash_prefill_bnsd_indexer.py`、`test_flash_prefill_bnsd_with_topk_idx.py`、`test_mhc_pre_sinkhorn.py`（A3） | 算子 owner + 编译器团队：UB 对齐/越界、aicore timeout 需用 9.2 工具链复现 |
 | 测试/接口调用问题 | `test_pool_key_indexer.py::test_pool_key_indexer_int8_paged`（A3） | 修正测试传参：`q_descale` 重复传入 |
 | 测试基础设施 | `test_mhc_pre_sinkhorn.py`（PR A3 的 lock 丢失） | 预创建/串行化 `torch_extensions` 缓存，或改为预编译扩展 |
+| 编译性能 / 9.2 实现选择 | `test_lplb_solve_ipm.py`（A3/950） | `solve_ipm` 的 `auto` 在 9.2 上改走 `triton_cann920`（`tl.static_range` 全展开），48×82 编译爆炸；见 4.3 与 7.2 |
 | CI 超时 | A3 全部未执行文件、`test_lplb_solve_ipm.py` | 见 7.2 |
 
-### 7.2 针对 A3 超时的直接建议
+### 7.2 针对 A3 超时的根因修复建议（按优先级）
 
-1. `moe/lplb/test_lplb_solve_ipm.py` 单文件 A5 54.5 分钟、A3 >79 分钟，是耗尽预算的直接原因。建议：
-   - 拆小该测试的用例规模/参数，或单独成组、单独 job；
-   - 为该文件设置单文件超时，避免拖垮整条流水线。
-2. Daily 改为按 group 拆分 job（与 PR 的 `pr-test-kernel-group.yml` 一致），避免单个 job 串行跑 204 个文件。
-3. 若不改结构，至少把 job `timeout-minutes` 从 180 提高；但更推荐拆分，否则后续任何慢用例都会再次造成覆盖缺失。
-4. 在 9.2 兼容问题收敛前，对已确认的失败用例加 CANN 9.2 的 `xfail/skip` 标记并关联 tracking issue，先让流水线恢复"可告警"状态，再由各算子 owner 逐个摘除。
+1. **首选：修 `solve_ipm` 的 9.2 实现选择 / 循环形式（根治）。**
+   - 方案 A：把 `ipm_kernel_cann92` 的 `tl.static_range` 改回 `tl.range`；
+   - 方案 B：让 `operators/moe/lplb/solve_ipm.py` 的 `_auto_impl` 在 9.2 上继续选择 `triton`（rolled）实现，`triton_cann920` 暂不启用；
+   - 验证方式：单独执行 `pytest tests/python/operators/moe/lplb/test_lplb_solve_ipm.py -q`，预期该文件从 50 分钟量级降到秒级；A3 Daily 总时长预计回落到 120 分钟以内。
+2. **同时修精度**：`test_solve_ipm_converging_instance` 在 9.2 上 7/7 mismatch（疑似返回全 0.5 哨兵）。未修好前，不应让 `auto` 走 `cann92`。
+3. **只加超时阈值只能兜底，不能单独使用。**
+   - 估算：A3 完整跑完约 210–230 分钟，job `timeout-minutes` 需要 240–300 分钟；
+   - 代价：每天多占用 1 小时以上 A3 机时；PR 的 moe/a3 仍是 60 分钟步骤超时，仍会失败；41 个文件未覆盖的风险只是被推迟，没有消除。
+4. **结构性治理**：Daily 按 group 拆 job（与 PR 的 `pr-test-kernel-group.yml` 一致），避免单个 job 串行跑 204 个文件；给单文件加超时；9.2 兼容问题收敛前，对已确认的失败用例加 `xfail/skip` 标记并关联 tracking issue。
+5. **不建议**把 `test_lplb_solve_ipm.py` 的用例规模当作主要修复手段：问题在编译期，缩小 LP 形状只能缓解单个特化，不能解决 `triton_cann920` 在 9.2 上的编译性能缺陷。
 
 ---
 
@@ -290,8 +338,11 @@ gh run view 46804289947 --job 143198275297 --log
 | 03:41:07 | job 启动 |
 | 03:41 ~ 04:11 | 环境准备（29.9 min，含 Triton 3.6.0 + wheel 构建） |
 | 04:11 ~ 06:39 | 测试阶段 |
-| 05:21:56 | 开始 `moe/lplb/test_lplb_solve_ipm.py` |
+| 05:21:56 | 开始 `moe/lplb/test_lplb_solve_ipm.py`；卡在 9.2 `triton_cann920` 的 48×82 特化 kernel 编译（见 4.3） |
 | 06:41:08 | runner 报 `Executing the custom container implementation failed`（job 180 分钟超时杀容器） |
 | 06:41:21 | job 结束，conclusion = cancelled |
 
-对照：Daily 9.1.0/A3 环境准备 16.3 min、测试 130 min、总耗时 148.5 min，已接近上限。
+对照：
+
+- Daily 9.1.0/A3 环境准备 16.3 min、测试 130 min、总耗时 148.5 min，已接近上限；9.2 的准备阶段多 13.6 min，再叠加 `test_lplb_solve_ipm.py` 的编译耗时，最终超时。
+- A5 9.2.0 同一文件耗时 54.5 min，但环境准备 26 min + 测试 120.6 min = 148 min，未超过 180 min，所以"看起来正常"。
