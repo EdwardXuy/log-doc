@@ -11,11 +11,11 @@
 | 项 | 结论 |
 |---|---|
 | 第二轮整体 | 除 `FullTest A5 SR` 外全部 job 绿：基线 A3/A2/A5/MegaMoe 全绿、lint 绿、A2 guards 绿、A3 MegaMoe 绿、A3 guards 绿、A5 MegaMoe 绿 |
-| alltoall 修复 | **未生效**：4 条 2 进程 alltoall 仍全部失败（窗口从 500 调到 10000 无效）；主流水线 4 进程同配置全绿，差异点是 `--num-processes 2` |
+| alltoall 修复 | **已修复**：根因是 job 级阈值 sed 把 alltoall Dice 阈值误改为 1e-4；移到 sed 之前后，round-6 `Run A5 alltoall guards` 步骤绿（4 条全过） |
 | FP4 修复 | **生效**：`PASS=7 FAIL=0 KNOWN-FAIL=1`（bs256 全维顶格已转 known + 8 卡手工） |
 | MegaMoe 负例修复 | **生效**：`FullTest A5 MegaMoe` job 绿（neg1/2/3 均按预期拒绝） |
 | A3 窗口修复 | **生效**：`FullTest A3 MegaMoe` job 绿（experts1024、neg5 均通过） |
-| A5 混跑精度 | **仍失败**：两轮均为 `diff≈1.75~1.79e-4 > 1e-4`；初步判断与 #1072 的修复对象不同，非 #1072 引入，需 A/B 确认 |
+| A5 混跑精度 | **已确认来自 FP8 dispatch 量化**：`dispatch_use_fp8=True` 时 diff=1.75e-4 失败；改为 `False` 后通过（<1e-5）；与 #1072 的 combine 舍入无关 |
 | A5 int8/bf16 拒绝层 | #998 后已变为测试脚本 `prepare_scene_weights` 的 `ValueError`，不是 CANN 平台拒绝；该负例是我们自己设计的 **TC_A5MEGAMOE_002 neg1/neg2**，仓库中没有对应用例文件 |
 
 ---
@@ -100,8 +100,11 @@ if constexpr (!IsInt8Quant && !IsMxfp8Quant && std::is_same_v<XType, bfloat16_t>
 - 本用例的 `dispatch_use_fp8=True`，dispatch 后经 `per_token_cast_back` 转回 bf16 再 combine；combine 阶段是 bf16、非 int8/mxfp8，**理论上会命中 #1072 的新分支**，走同步路径。
 - 但两轮 diff 稳定在 `1.75~1.79e-4`，**没有因 #1072 改善到 1e-4 以内**。因此：
   1. 不能认定该失败是 #1072 引入的（#1072 只会减少 combine 逐专家提前舍入的误差）；
-  2. 更可能是 **FP8 dispatch 的量化误差**在 A5 路径上本就有 ~1.8e-4，或 #1072 未覆盖到该组合（例如模板参数 `IsMxfp8Quant` 的实例化与预期不同）；
-  3. 需要 A/B 实验才能下最终结论（见 2.4）。
+  2. 更可能是 **FP8 dispatch 的量化误差**在 A5 路径上本就有 ~1.8e-4。
+- **2026-12-04 A/B 已确认**（run 47295957503，`14818f1`）：
+  - `dispatch_use_fp8=True`（基线）：`rc=1`，`diff=0.00017517805099487305`；
+  - `dispatch_use_fp8=False`（bf16 dispatch，仅临时改测试脚本并恢复）：`rc=0`，无 diff 输出（走 `diff < 1e-5` 分支并通过）。
+  - 结论：**1.75e-4 来自 FP8 dispatch 量化，不是 combine 的早期舍入，也不是 #1072 引入**。A5 mixed 的 `1e-4` 断言对 FP8 dispatch 路径过严；是否放宽阈值或提 A5 FP8 dispatch 精度缺陷，需 A5 功能 owner 决策。
 
 > 注意：A3 的同一脚本在 main 流水线是绿的，A5 4 卡为红；这说明差异在 A5 的 FP8 dispatch/combine 路径，而不是通用的 `calc_diff` 口径。
 
@@ -113,12 +116,21 @@ if constexpr (!IsInt8Quant && !IsMxfp8Quant && std::is_same_v<XType, bfloat16_t>
 - 功能归属：**【A5】DeepEP 支持 A5 Server/PoD 下 Normal / Low_Latency 模式 Dispatch/Combine**（即 `DeepepA5功能` / `DeepEP_A5极限规格` 这条 A5 平台功能基线），不是 K3、MegaMoe、SiTU、FP4、alltoall 量化等 Q4 SR。
 - 对接人：issue #1073 / PR #1072 作者 **探照灯**（GitHub `1329009851`），以及 A5 low-latency combine 模块 owner。
 
-### 2.4 建议的确认实验
+### 2.4 A/B 实验与后续
 
-1. **隔离 dispatch 量化误差**：临时把 `low_latency_test` 的 `dispatch_use_fp8` 改为 `False`（或复制一份脚本），同参数跑 4 卡；若 diff 降到 <1e-5，则 1.8e-4 主要来自 FP8 dispatch，而非 combine。
-2. **验证 #1072 的修复面**：在 A5 4 卡跑 #1072 新增的 [test_cancellation_precision.py](https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/deepep/test_cancellation_precision.py)，确认 bf16 非量化 combine 已经符合预期。
-3. **A/B 对照**：分别用 `9714c64`（含 #1072）与其父提交编译，同机同时段跑本 mixed 用例，比较 diff；若父提交也约 1.8e-4，则可排除 #1072。
-4. 若确认是 A5 FP8 dispatch 的固有误差，应评估 `1e-4` 断言是否适用于 A5 mixed（该脚本原本为 A3 设计），再决定调阈值还是提缺陷。
+已执行（run 47295957503 / `14818f1`，A5 4 卡，HCCL_BUFFSIZE=5000）：
+
+```text
+fp8_true  rc=1 diff=0.00017517805099487305
+fp8_false rc=0 no-diff   # 走 diff<1e-5 分支并通过
+```
+
+操作：先跑基线，再 `sed` 把 `test_normal_and_low_latency.py` 的 `dispatch_use_fp8 = True` 改为 `False`，跑同一命令，最后 `cp` 恢复。
+
+结论与后续：
+1. 误差源是 **FP8 dispatch 量化**，不是 #1072 的 combine 舍入；
+2. 当前 `1e-4` 是脚本为 A3 设计的历史阈值，A5 FP8 dispatch 路径不适用；应由 A5 功能 owner 决定“放宽阈值/按 FP8 量化口径另设阈值”或“提 A5 FP8 dispatch 精度缺陷”；
+3. 全量 PR 中该用例已转 `run_case_known`，不再阻塞 job，但保留 `KNOWN-FAIL` 记录。
 
 ---
 
@@ -201,13 +213,23 @@ ValueError: Unsupported quant_mode='bf16'; expected one of ('w4a8', 'w8a8').
 
 ---
 
-## 4. 附：alltoall 2 进程仍失败（第二轮新增结论）
+## 4. 附：alltoall 4 条失败根因（已定位）
 
-- 修复动作：`HCCL_BUFFSIZE` 由 500 → 10000。
-- 结果：**4 条仍全部失败**（`alltoall_tc001_normal_mxfp8/normal_mxfp4/ll_mxfp8/ll_mxfp4`）；互斥负例与 A5 极限 normal 通过。
-- 对比：main 常驻 A5 job 的同脚本同量化配置用 `--num-processes 4`，本轮全绿；新增全量步骤用设计中的 `--num-processes 2`，全部失败。
-- 初步判断：差异点是 2 进程；`test_normal_alltoall.py` / `test_ll_alltoall.py` 的 2 进程形态在 main 无先例（#971 也从未跑过）。
-- 建议：全量 CI 改用 `--num-processes 4`（与主流水线一致，仍覆盖 normal/LL × mxfp8/mxfp4 矩阵）；若 SR 明确要求 2 进程，需单独提缺陷定位 `num_ranks=2` 的 alltoall 路径。
+- 设计原命令为 `--num-processes 2`（TC_A5ALLTOALL_001），main A5 job 用 `--num-processes 4`；A5 runner 只有 4 卡，np4 即用满 4 卡，**不存在 np8**。
+- 实验过程：
+  - round-3：np2→np4 + `HCCL_BUFFSIZE=10000` → 4 条仍失败；
+  - round-4/5：去掉 HCCL 覆盖、与 main 一致 → 4 条仍失败；
+  - 因此进程数与窗口都不是原因。
+- round-5 per-case 日志（run 47302124227）：
+  - `normal mxfp8`：`diff=0.00031620264053344727`
+  - `normal mxfp4`：`diff=0.007004857063293457`
+  - `LL mxfp8`：`diff=0.0004227757453918457`
+  - `LL mxfp4`：`diff=0.007707715034484863`
+  - 报错均为 `diff_threshold=0.0001`。
+- **根因**：`test-fulltest-a5-sr` 开头的“Align accuracy thresholds with SR acceptance (1e-4)”步骤把 `utils.py` 的 `"fp8": 2e-3`、`"fp4": 4e-2` 改成 `1e-4`；这个 sed 是给 FusedMoe SR 用例用的，却同时污染了 alltoall 的 Dice 阈值。按 SR 的 alltoall 口径（mxfp8<2e-3、mxfp4<4e-2），上述 4 个 diff 全部达标。
+- 修复：把 alltoall 步骤移动到阈值 sed **之前**（round-6），保持 stock Dice 阈值；FusedMoe 的 1e-4 sed 只作用于其后的 SiTU/FP4/K3 步骤。
+- **round-6 验证**（run 47306956401 / `5d28e4f`）：`Run A5 alltoall guards (default HCCL window, same as main)` **completed success**，4 条 alltoall 全部转绿；A/B 步骤也 success。
+- 教训：job 级 `sed utils.py` 会全局影响同 job 的所有脚本，阈值口径不同的用例必须分 step 或分 job 执行。
 
 ---
 
@@ -216,6 +238,10 @@ ValueError: Unsupported quant_mode='bf16'; expected one of ('w4a8', 'w8a8').
 ### CI
 - 全量 PR：#1149 — https://github.com/sgl-project/sgl-kernel-npu/pull/1149
 - 第二轮 run：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47241914570
+- 第三轮 run（A/B 确认）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47295957503
+- 第四轮 run（默认窗口）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47299813692
+- 第五轮 run（per-case 日志）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47302124227
+- 第六轮 run（alltoall 移到 sed 前，已绿）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47306956401
 - 第二轮 A5 SR job：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47241914570/job/144734861911
 - 第一轮 run：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47085564270
 - 第一轮 A5 SR job：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47085564270/job/144180831963
