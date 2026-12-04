@@ -15,7 +15,7 @@
 | FP4 修复 | **生效**：`PASS=7 FAIL=0 KNOWN-FAIL=1`（bs256 全维顶格已转 known + 8 卡手工） |
 | MegaMoe 负例修复 | **生效**：`FullTest A5 MegaMoe` job 绿（neg1/2/3 均按预期拒绝） |
 | A3 窗口修复 | **生效**：`FullTest A3 MegaMoe` job 绿（experts1024、neg5 均通过） |
-| A5 混跑精度 | **已确认来自 FP8 dispatch 量化**：`dispatch_use_fp8=True` 时 diff=1.75e-4 失败；改为 `False` 后通过（<1e-5）；与 #1072 的 combine 舍入无关 |
+| A5 混跑精度 | **真实失败（非 known）**：最新 `diff=1.95e-4 > 1e-4`；A/B `fp8_true=1.785e-4`、`fp8_false=1.19e-6`，误差来自 FP8 dispatch 量化，不是 #1072 |
 | A5 int8/bf16 拒绝层 | #998 后已变为测试脚本 `prepare_scene_weights` 的 `ValueError`，不是 CANN 平台拒绝；该负例是我们自己设计的 **TC_A5MEGAMOE_002 neg1/neg2**，仓库中没有对应用例文件 |
 
 ---
@@ -55,9 +55,15 @@ A5 combine+mixed:   PASS=2  FAIL=1  KNOWN-FAIL=0
 
 ### 2.1 现象
 
-失败用例：`mixed_normal_and_ll`
+失败用例：CI 标签 `test_normal_and_low_latency.py_low_latency_test_mixed`（此前简称 `mixed_normal_and_ll`；**不是仓库里的测试函数名**）。
 
-命令（PR #1149 `test-fulltest-a5-sr` 的 `A5 combine-only and mixed` 步骤）：
+实际执行脚本与入口：
+
+- 脚本：[`tests/python/deepep/test_normal_and_low_latency.py`](https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/deepep/test_normal_and_low_latency.py)
+- 调用链：`test_loop()`（L166）→ `low_latency_test()`（L46 硬编码 `dispatch_use_fp8 = True`，L95 断言 `diff < 1e-4`）
+- CI 中的完整命令在 PR #1149 的 [pr-test-deepep-npu.yml#L1096](https://github.com/EdwardXuy/sgl-kernel-npu/blob/fulltest-2026q4/.github/workflows/pr-test-deepep-npu.yml#L1096)
+
+命令（PR #1149 `test-fulltest-a5-sr` 的 `Run A5 combine-only and mixed scenarios` 步骤，step 11）：
 
 ```bash
 HCCL_BUFFSIZE=5000 python3 tests/python/deepep/test_normal_and_low_latency.py \
@@ -73,6 +79,7 @@ HCCL_BUFFSIZE=5000 python3 tests/python/deepep/test_normal_and_low_latency.py \
 |---|---|---|
 | 47085564270（第一轮） | `0.00017517805099487305` | `diff < 1e-4` 失败 |
 | 47241914570（第二轮） | `0.00017851591110229492` | `diff < 1e-4` 失败 |
+| [47329199918 step 11](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:11:1)（最新，真实失败） | `0.0001952052116394043` | `diff < 1e-4` 失败 |
 
 调用栈：
 
@@ -121,16 +128,24 @@ if constexpr (!IsInt8Quant && !IsMxfp8Quant && std::is_same_v<XType, bfloat16_t>
 已执行（run 47295957503 / `14818f1`，A5 4 卡，HCCL_BUFFSIZE=5000）：
 
 ```text
+# 最新 run 47329199918（step 10）
+fp8_true  diff=0.00017851591110229492
+fp8_false AB_BF16_DIFF=1.1920928955078125e-06   # 1.19e-6 << 1e-5，通过
+
+# 历史 run 47295957503
 fp8_true  rc=1 diff=0.00017517805099487305
 fp8_false rc=0 no-diff   # 走 diff<1e-5 分支并通过
 ```
+
+最新一轮的正式 mixed 用例（step 11）`diff=0.0001952052116394043`，与 A/B 基线同量级；bf16 dispatch 的 `AB_BF16_DIFF=1.1920928955078125e-06`，比 1e-5 小一个数量级，直接证明误差来自 FP8 dispatch。
 
 操作：先跑基线，再 `sed` 把 `test_normal_and_low_latency.py` 的 `dispatch_use_fp8 = True` 改为 `False`，跑同一命令，最后 `cp` 恢复。
 
 结论与后续：
 1. 误差源是 **FP8 dispatch 量化**，不是 #1072 的 combine 舍入；
 2. 当前 `1e-4` 是脚本为 A3 设计的历史阈值，A5 FP8 dispatch 路径不适用；应由 A5 功能 owner 决定“放宽阈值/按 FP8 量化口径另设阈值”或“提 A5 FP8 dispatch 精度缺陷”；
-3. 全量 PR 中该用例已转 `run_case_known`，不再阻塞 job，但保留 `KNOWN-FAIL` 记录。
+3. **该用例已按真实失败记录（`run_case`，不是 known-fail）**：最新 run [47329199918](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918) 的 [step 11](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:11:1) 失败，A5 SR job 因此为红；其余用例继续执行。
+4. A/B 证据在同一个 job 的 [step 10](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:10:1)；该步骤已增加 `AB_BF16_DIFF=<值>` 打印，可直接看到 bf16 dispatch 的 diff < 1e-5。
 
 ---
 
@@ -242,6 +257,11 @@ ValueError: Unsupported quant_mode='bf16'; expected one of ('w4a8', 'w8a8').
 - 第四轮 run（默认窗口）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47299813692
 - 第五轮 run（per-case 日志）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47302124227
 - 第六轮 run（alltoall 移到 sed 前，已绿）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47306956401
+- **最新真实失败 run（mixed，step 11）**：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918
+- **失败步骤（step 11）**：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:11:1
+- **A/B 证据（step 10，含 AB_BF16_DIFF 打印）**：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:10:1
+- PR 中失败命令（L1096）：https://github.com/EdwardXuy/sgl-kernel-npu/blob/fulltest-2026q4/.github/workflows/pr-test-deepep-npu.yml#L1096
+- PR 中 A/B 步骤（L1057-L1082）：https://github.com/EdwardXuy/sgl-kernel-npu/blob/fulltest-2026q4/.github/workflows/pr-test-deepep-npu.yml#L1057-L1082
 - 第二轮 A5 SR job：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47241914570/job/144734861911
 - 第一轮 run：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47085564270
 - 第一轮 A5 SR job：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47085564270/job/144180831963
