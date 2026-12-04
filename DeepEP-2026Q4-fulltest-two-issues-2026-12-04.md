@@ -3,8 +3,9 @@
 - 日期：2026-12-04
 - 基线：`sgl-project/sgl-kernel-npu` `main@36bdc2e`
 - 全量 CI 载体：[PR #1149](https://github.com/sgl-project/sgl-kernel-npu/pull/1149)（test-only，跑完关闭）
-- 第二轮 run：[47241914570](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47241914570) / `33cb04d`
-- 第一轮 run：[47085564270](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47085564270) / `55fff08`
+- 第二轮 run（历史）：[47241914570](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47241914570) / `33cb04d`
+- 第一轮 run（历史）：[47085564270](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47085564270) / `55fff08`
+- **最新真实失败 run：[47329199918](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918) / `c4513c7`（A5 SR step 11，mixed `diff=1.952e-4`）**
 
 ## 0. 结论速览
 
@@ -18,9 +19,27 @@
 | A5 混跑精度 | **真实失败（非 known）**：最新 `diff=1.95e-4 > 1e-4`；A/B `fp8_true=1.785e-4`、`fp8_false=1.19e-6`，误差来自 FP8 dispatch 量化，不是 #1072 |
 | A5 int8/bf16 拒绝层 | #998 后已变为测试脚本 `prepare_scene_weights` 的 `ValueError`，不是 CANN 平台拒绝；该负例是我们自己设计的 **TC_A5MEGAMOE_002 neg1/neg2**，仓库中没有对应用例文件 |
 
+## 0.1 最新一轮结果（run 47329199918 / c4513c7）
+
+> 这一轮把 mixed 从 known-fail 改为真实失败（`run_case`），因此 A5 SR job 为红。
+
+| 项 | 最新结果 |
+|---|---|
+| FullTest A5 SR | ❌ `completed failure`，唯一真实失败为 step 11 mixed |
+| mixed 实测 | `diff=0.0001952052116394043 > 1e-4` |
+| A/B（step 10） | `fp8_true diff=0.00017851591110229492`；`fp8_false AB_BF16_DIFF=1.1920928955078125e-06`（通过） |
+| alltoall | ✅ PASS=6 / FAIL=0（np4、stock Dice 阈值） |
+| SiTU / K3 / spec | ✅ 7/7、15/15、1/1 |
+| FP4 / ant | ✅ 7/7 + 1 known；5/5 + 1 known |
+| 其他 job（A5 基线 / MegaMoe / A3+A2 guards / A5 MegaMoe） | ✅ 绿 |
+| A3 core/moe | 最新 run 中仍在运行（截至本报告更新时） |
+| lint | ✅ |
+
+失败步骤：[step 11](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:11:1)；A/B 证据：[step 10](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:10:1)。
+
 ---
 
-## 1. 第二轮 CI 结果（run 47241914570）
+## 1. 第二轮 CI 结果（历史，run 47241914570）
 
 | job | 结果 |
 |---|---|
@@ -73,7 +92,7 @@ HCCL_BUFFSIZE=5000 python3 tests/python/deepep/test_normal_and_low_latency.py \
   --test-loop 100
 ```
 
-两轮实测：
+历次实测（含最新）：
 
 | run | diff | 断言 |
 |---|---|---|
