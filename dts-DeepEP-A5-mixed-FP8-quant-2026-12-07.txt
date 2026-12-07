@@ -1,0 +1,67 @@
+简要描述 :
+【测试提单】【DeepEP-Ascend A5】【Q4 全量测试】A5 4P 运行 test_normal_and_low_latency.py 的 mixed normal+LL 场景，LL combine 精度 diff=1.95e-4，超过脚本 1e-4 断言；A/B 显示 bf16 dispatch 仅 1.19e-6，定位为 FP8 dispatch 量化误差，不是 #1072 的 bf16 combine 提前舍入。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-project/sgl-kernel-npu main@36bdc2e + PR #1149 全量测试分支（head c4513c7）；A5 镜像 swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann:9.2.0-950-ubuntu22.04-py3.12；CANN 9.2.0；Python 3.12；Ascend A5 ×4 卡单机（CI linux-amd64-a5-4）。
+【必填】【版本问题】：新场景问题（Q4 全量测试首次覆盖 A5 4P mixed normal+LL；非 #1072 回归，A/B 已排除）
+【必填】【定位人员】：待定（A5 LowLatency combine / FP8 dispatch 开发；#1072/#1073 作者“探照灯”可协助判断是否属于预期 FP8 量化误差）
+【必填】【问题时间】：2026-12-04 首次发现（run 47085564270）；2026-12-04 最新复现（run 47329199918）；2026-12-07 提单
+【必填】【初步结论】：用例脚本 test_normal_and_low_latency.py 的 low_latency_test() 在 L46 硬编码 dispatch_use_fp8=True；dispatch 走 per-token FP8，combine 前 per_token_cast_back 转 bf16，最终 diff=1.78~1.95e-4，超过 L95 的 assert diff < 1e-4。将 dispatch_use_fp8 临时改为 False（纯 bf16 dispatch）后 diff=1.19e-6，远小于 1e-5，说明误差来自 FP8 dispatch 量化，而非 combine 的早期舍入；#1072 只改 BF16 非量化 combine 的 async 路径，与本问题无关。
+
+ ===========问题信息================
+【必填】【现象描述】：
+1) 失败用例（CI 标签）：test_normal_and_low_latency.py_low_latency_test_mixed；不是仓库里的测试函数名，实际脚本为 tests/python/deepep/test_normal_and_low_latency.py，入口 test_loop() → low_latency_test()。
+2) A5 4P、CANN 9.2.0 镜像，正式 step 11 报：
+   File ".../test_normal_and_low_latency.py", line 166, in test_loop
+     low_latency_test(...)
+   File ".../test_normal_and_low_latency.py", line 95, in low_latency_test
+     assert diff < 1e-4, f"Error: {diff=}"
+   AssertionError: Error: diff=0.0001952052116394043
+3) 历史值：第一轮 0.00017517805099487305、第二轮 0.00017851591110229492；最新 0.0001952052116394043，均为同一量级。
+4) 同 job 其他分组均通过：SiTU 7/7、FP4 7/7（1 known）、K3 15/15、蚂蚁 5/5（1 known）、alltoall 6/6、A5 极限 1/1、combine-only 2/2。
+5) A/B（同 job step 10）：
+   fp8_true  diff=0.00017851591110229492（失败）
+   fp8_false AB_BF16_DIFF=1.1920928955078125e-06（通过，远小于 1e-5）
+
+【必填】【测试步骤】：
+1) A5 4P，镜像 cann:9.2.0-950-ubuntu22.04-py3.12；sgl-kernel-npu main@36bdc2e + PR #1149；
+2) 执行：
+   HCCL_BUFFSIZE=5000 python3 tests/python/deepep/test_normal_and_low_latency.py \
+     --num-processes 4 --normal-num-tokens 512 \
+     --low-latency-num-tokens 256 --test-loop 100
+3) 观察 low_latency_test() 的 diff 断言；
+4) A/B：临时把 test_normal_and_low_latency.py 的 dispatch_use_fp8 = True 改为 False（并临时插入 AB_BF16_DIFF 打印），执行同一命令，最后恢复脚本；
+5) 复现矩阵：A5 4P 稳定复现；A3 16P 的常驻基线该脚本通过；bf16 dispatch 通过。
+
+【选填】【影响评估】：A5 mixed normal+LL 场景无法满足脚本 1e-4 精度断言，导致 Q4 全量测试的 A5 SR job 因该用例为红；该场景不在本季 K3/MegaMoe/SiTU/FP4/alltoall 量化 SR 的验收范围，但属于 A5 Normal/LowLatency 功能基线，若混合 serving 进入发布，需确认 1.8~2.0e-4 的 FP8 dispatch 误差是否可接受。
+
+【选填】【原因分析】：
+1) 脚本 L46 硬编码 dispatch_use_fp8=True；dispatch 为 per-token FP8，combine 前 per_token_cast_back 转 bf16；
+2) L95 的 assert diff < 1e-4 是脚本为 A3 设计的历史阈值；A5 FP8 dispatch 路径的量化误差约 1.8~2.0e-4；
+3) A/B 将 dispatch_use_fp8 改为 False 后 diff=1.19e-6，说明 combine 路径本身正常，误差主要来自 FP8 dispatch；
+4) #1072 的 IsAsyncCombinePath() 仅对 BF16 非 int8/mxfp8 combine 强制同步路径，解决的是 #1073 的逐专家 BF16 提前舍入；本用例即使命中该分支，diff 仍未改善，故不是 #1072 引入/可修复的问题；
+5) 可能的方向：A5 FP8 dispatch 的 per-token scaling/rounding 与 A3 不同，或 1e-4 阈值不适用于 A5 FP8 dispatch。需 A5 功能 owner 确认预期。
+
+【必填】【定位信息】：
+- PR #1149（test-only 全量载体）：https://github.com/sgl-project/sgl-kernel-npu/pull/1149
+- 最新失败 run：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918
+- 失败步骤 step 11：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:11:1
+- A/B 证据 step 10：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:10:1
+- PR 中失败命令（L1096）：https://github.com/EdwardXuy/sgl-kernel-npu/blob/fulltest-2026q4/.github/workflows/pr-test-deepep-npu.yml#L1096
+- PR 中 A/B 实现（L1057-L1082）：https://github.com/EdwardXuy/sgl-kernel-npu/blob/fulltest-2026q4/.github/workflows/pr-test-deepep-npu.yml#L1057-L1082
+- 测试脚本（main）：https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/deepep/test_normal_and_low_latency.py
+- 断言位置：https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/deepep/test_normal_and_low_latency.py#L46 与 #L95
+- #1072：https://github.com/sgl-project/sgl-kernel-npu/pull/1072
+- #1073：https://github.com/sgl-project/sgl-kernel-npu/issues/1073
+- 分析报告：https://github.com/EdwardXuy/log-doc/blob/main/DeepEP-2026Q4-fulltest-two-issues-2026-12-04.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；sgl-kernel-npu main@36bdc2e + PR #1149（c4513c7）；Python 3.12；镜像 cann:9.2.0-950-ubuntu22.04-py3.12；HCCL_BUFFSIZE=5000；--test-loop 100；--normal-num-tokens 512；--low-latency-num-tokens 256。
+【必填】【硬件配置】：Ascend A5 ×4 卡单机（CI runner linux-amd64-a5-4，amd64）；--num-processes 4。
+
+【修复建议】：
+- 请 A5 LowLatency/FP8 dispatch owner 确认：A5 4P 在 dispatch_use_fp8=True 下 1.8~2.0e-4 的 diff 是否属于预期 FP8 量化误差；
+- 若属于预期：调整 test_normal_and_low_latency.py 的 A5 阈值/按 dispatch 量化口径分路径设阈值（bf16 仍 1e-5，FP8 可用放宽后的阈值），并同步用例设计；
+- 若不是预期：排查 A5 FP8 dispatch 的 per-token scaling/rounding，与 A3 路径对比；
+- 回归：上述命令 + bf16 dispatch A/B（应保持 ~1e-6）+ A3 16P 同脚本（应保持通过）。
