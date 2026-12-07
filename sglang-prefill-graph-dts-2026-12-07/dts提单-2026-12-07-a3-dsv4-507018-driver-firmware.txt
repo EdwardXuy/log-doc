@@ -1,0 +1,123 @@
+简要描述 :
+【测试提单】【sglang NPU PrefillCudaGraph】【A3】DSV4-Flash-W8A8 16P 开启 breakable prefill graph 后，在 driver/firmware 25.5.1 / 25.5.2 节点上 capture 128 桶或首个 replay 报 SparseFlashMlaMetadata 507018；同一 B050 镜像在 26.0.rc3 / 9.0.0.3.220 上 PASS（GPQA 90.9%）。当前 PrefillCudaGraph 特性相关失败只有 1 个根因（本问题，覆盖 acc16 / perf8 / perf16 三类 job，不拆成两份提单）；历史提单-1（QLI 2048/1024）与提单-2（GLM AllGather 256/1024 + 精度 69.2%）均已修复；A5 B060 NameError 属独立镜像问题，不计入本特性。
+
+详细描述 :
+ ===========当前失败场景盘点（先回答“一个还是两个”）================
+1) 当前 PrefillCudaGraph 特性剩余失败 = 1 个根因：A3 DSV4 SparseFlashMlaMetadata 507018（driver/firmware 相关）。
+   表现覆盖 3 类 job：A3 acc 16P、A3 pure-P perf 8P、A3 pure-P perf 16P；三者是同一失败形态（capture 成功 → replay 507018），属于 1 个问题，不按 job 数拆单。
+2) 历史提单-1（A3 DSV4 QLI metadata 2048/1024）：已由 #53732 / Ascend #1529 修复，patch 后未再出现。
+3) 历史提单-2（A3 GLM-5.3 AllGather 256/1024；GPQA 69.2%）：AllGather 报错由 #1529 修复；精度问题由 #1542 修复，开图复跑 GPQA 91.9%（182/198，baseline 0.912）PASS。
+4) 历史提单-3（A5 B060 dflash_info_v2.py:241 num_needed_tokens NameError）：B060 镜像代码陈旧，与 PrefillCudaGraph 无关，等新镜像，不计入本特性失败。
+5) 非产品问题：A3 acc16 在 26.0.rc3 节点上的 5400s per-case timeout（长尾请求），属测试配置 est_time=3600 过小，已改 7200，待 26.0.rc3 节点复跑，不算产品缺陷。
+
+结论：历史 3 份提单中 2 个 PrefillCudaGraph 问题已修复；当前特性相关失败为 **1 个**（本提单），不是两个。
+
+ ============基本信息================
+【必填】【版本信息】：sgl-project/sglang main + PR #53533 测试分支（head 1eef13f9d）；Ascend 仓验证 PR2 #1483 分支 ci/sr1-sr3-validation（head 93e41843）；A3 镜像 cann9.2.0-a3-B060（对照 cann9.2.0-a3-B050）；镜像内叠加 #1529（prefill-graph metadata/allgather 修复）+ #1542（DSA query layout 修复）产品 patch；CANN 9.2.0；Python 3.12；Ascend 910_93（A3）16P。
+【必填】【版本问题】：新特性问题（breakable prefill graph）；与 driver/firmware 版本强相关，不是 #1529 / #1542 能覆盖的产品逻辑问题。
+【必填】【定位人员】：待定（PrefillCudaGraph 特性开发；同时需驱动/算子团队确认 SparseFlashMlaMetadata 的 ABI/参数校验在 25.5.1、25.5.2、26.0.rc3、26.1.1 上的差异）
+【必填】【问题时间】：2026-11-28 首次出现；2026-12-01 / 2026-12-02 完成 driver 对照与显存复跑；最新状态截至 2026-12-02（无更新 run）
+【必填】【初步结论】：同一 B050 镜像、同一用例、同一配置，26.0.rc3 / 9.0.0.3.220 上 acc16 PASS（GPQA 90.9%），25.5.1 / 7.8.0.6.201 上 128 桶 capture 即 507018 → driver/firmware 是根因变量。B060 在 25.5.1 / 25.5.2 上 acc 与 perf 均 507018；B060 在 26.0.rc3 上 acc16 可启动、capture、持续 eval（0.59 + 单 128 桶，无 OOM/507018），但被 5400s per-case timeout 杀死，尚未产出 accuracy。该问题与 QLI 2048/1024、GLM AllGather 行数问题无关，后两者已修复。
+
+ ===========问题信息================
+【必填】【现象描述】：
+1) A3 DSV4-Flash-W8A8 16P accuracy（mem-fraction 0.60 + 桶 [128,512]，driver 25.5.2）：
+   512 桶 capture 成功；128 桶 capture 阶段报 SparseFlashMlaMetadata 507018，未进入 eval。
+2) A3 DSV4-Flash-W8A8 16P accuracy（mem-fraction 0.59 + 单 128 桶）：
+   - 25.5.1 / 7.8.0.6.201：启动、capture [128] 成功；首个 replay 507018；
+   - 25.5.2 / 7.8.0.7.220：同上，首个 replay 507018；
+   - 26.0.rc3 / 9.0.0.3.220：启动、capture [128] 成功（mem usage 1.90 GB，avail 22.7 GB），**无 507018、无 OOM**，eval 正常运行，但在 5400s 处被 run_suite 的 per-case timeout 杀死（1.5 × est_time 3600）。
+3) A3 DSV4 pure-P perf 8P（chunked-prefill 4096，512 token/rank，单 512 桶）：
+   512 capture 成功（7.73–9.35 s）；server 启动成功后首个请求 replay 报 507018（driver 25.5.1 / 25.5.2）。
+4) A3 DSV4 pure-P perf 16P（chunked-prefill 8192，512 token/rank，单 512 桶）：
+   512 capture 成功；首个请求 replay 报 507018（driver 25.5.2 / 25.5.1）。
+5) 关键日志：
+   RuntimeError: NPU function error: c10_npu::acl::AclrtSynchronizeStreamWithTimeout(copy_stream), error code is 507018
+   AI CPU kernel execution failed, kernelName=SparseFlashMlaMetadata
+   msg: execute kernel param invalid
+   Fail when using backend: breakable for prefill runner.
+6) 对照：QLI 的 2048/1024 报错在 patch 后已完全消失；GLM-5.3 开图 [128,512,1024] 三桶 capture 全过且 GPQA 91.9% PASS，说明 capture 主流程、桶机制、allgather 行数修复均正常。
+
+【必填】【测试步骤】：
+1) A3 16P，镜像 cann9.2.0-a3-B060（或 B050），叠加 #1529 + #1542 产品 patch；
+2) 运行 A3 DSV4 accuracy：
+   test/registered/npu/accuracy/deepseek_v4_flash/test_npu_deepseek_v4_flash_w8a8_8p_gpqa.py
+   关键参数：
+   --tp-size 16 --attn-dp-size 16 --attention-backend dsv4
+   --moe-a2a-backend ascend_ops --moe-ascend-ops-config '{"prefill":"allgather","decode":"low_latency"}'
+   --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 128 512（或单 128）
+   --mem-fraction-static 0.60（或 0.59） --speculative-algorithm DSPARK --quantization modelslim
+3) 运行 A3 DSV4 pure-P perf 8P：
+   test/registered/npu/performance/deepseek_v4_flash/test_npu_deepseek_v4_flash_prefill_graph_purep.py
+   --tp-size 8 --attn-dp-size 8 --chunked-prefill-size 4096 --mem-fraction-static 0.78
+   --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 512
+4) 运行 A3 DSV4 pure-P perf 16P：
+   test/registered/npu/performance/deepseek_v4_flash/test_npu_deepseek_v4_flash_prefill_graph_purep_16p.py
+   --tp-size 16 --attn-dp-size 16 --chunked-prefill-size 8192 --mem-fraction-static 0.60
+   --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 512
+5) 记录节点 driver / firmware；同一镜像换不同 driver 节点复跑，观察 507018 是否随 driver 变化。
+
+【选填】【影响评估】：A3 DSV4-Flash-W8A8 的 accuracy 与 pure-P perf（8P/16P）在 25.5.1 / 25.5.2 节点上无法验证；PR1（#53533）的 A3 覆盖被阻塞；若发布验证使用这些 driver 的节点，breakable prefill graph 将无法通过验收。26.0.rc3 节点上 acc16 可以运行，但还需要一次 est_time=7200 的完整跑分才能给出 accuracy。
+
+【选填】【原因分析】：
+1) 507018 是 SparseFlashMlaMetadata 的 execute kernel param invalid，不是显存不足：单 512 桶 capture 时可用 16.4 GB，replay 时仍有约 4.1 GB；单桶同样复现，排除桶数量因素。
+2) 不是 QLI metadata 问题：QLI 的 2048/1024 在 #1529 后已消失；当前失败点在 SparseFlashMlaMetadata。
+3) driver/firmware 对照矩阵（同一镜像、同一用例、同一配置）：
+   | 镜像 | driver | firmware | 结果 |
+   | B050 | 26.0.rc3 | 9.0.0.3.220 | acc16 PASS，GPQA 90.9%（180/198）；128/512 capture 全过 |
+   | B050 | 25.5.1 | 7.8.0.6.201 | acc16 FAIL，128 桶 capture 507018 |
+   | B050 | 25.5.2 | — | perf8 FAIL，首个 replay 507018 |
+   | B060 | 25.5.2 | 7.8.0.7.220 | acc16 FAIL（128 桶 capture 507018）；perf8 FAIL（replay 507018） |
+   | B060 | 25.5.1 | 7.8.0.6.201 | perf16 FAIL（首个 replay 507018） |
+   | 开发本地 | 25.5.0 | 7.8.0.5.216 | PASS |
+   | 开发本地 | 26.1.1 | 9.0.0.9.220 | FAIL |
+4) 同一 B050 镜像、同一用例、同一配置，26.0.rc3 / 9.0.0.3.220 PASS，25.5.1 / 7.8.0.6.201 FAIL → driver/firmware 是根因变量；且不是单调关系（25.5.0 PASS，25.5.1/25.5.2 FAIL，26.0.rc3 PASS，26.1.1 FAIL）。
+5) #1529 / #1542 只修 prefill-graph 的 metadata 分配、allgather 行数与 DSA query layout，不改变 SparseFlashMlaMetadata 在该 driver 上的参数校验行为，因此不能修复本问题。
+6) B060 在 26.0.rc3 上 acc16 无 507018、无 OOM，说明 B060 代码线本身不是 507018 的充分条件；PR3 在 26.0.rc3 上出现 512 capture hang（exit 137），需单独确认是否为节点/镜像代码线问题，不并入本提单根因。
+
+【必填】【定位信息】：
+- B050 + 26.0.rc3 acc16 PASS（90.9%，180/198）：
+  https://github.com/Ascend/sglang/actions/runs/46608796447/job/142508413377
+- B050 + 25.5.2 perf8 FAIL（507018）：
+  https://github.com/Ascend/sglang/actions/runs/46608796447/job/142508413353
+- B050 + 25.5.1 acc16 FAIL（128 桶 capture 507018）：
+  https://github.com/Ascend/sglang/actions/runs/46619192655/job/142544196930
+- B060 全量轮 46792987696（#1529 + #1542，GLM 已恢复开图）：
+  - acc16 FAIL：https://github.com/Ascend/sglang/actions/runs/46792987696/job/143159917919
+  - perf16 FAIL：https://github.com/Ascend/sglang/actions/runs/46792987696/job/143159917933
+  - perf8 FAIL：https://github.com/Ascend/sglang/actions/runs/46792987696/job/143159918280
+- B060 + 26.0.rc3，0.59 + 单 128 桶，无 507018/OOM，5400s 超时：
+  https://github.com/Ascend/sglang/actions/runs/46838873228/job/143325361169
+- B060 + 25.5.2，0.59 + 单 128 桶，replay 507018：
+  https://github.com/Ascend/sglang/actions/runs/46865664372/job/143409858537
+  https://github.com/Ascend/sglang/actions/runs/46868824890/job/143417370896
+- 早期单 512 桶复现（B060）：
+  - acc16：https://github.com/Ascend/sglang/actions/runs/46410428172/job/141819689462
+  - perf16：https://github.com/Ascend/sglang/actions/runs/46410428172/job/141819689306
+  - perf8：https://github.com/Ascend/sglang/actions/runs/46410428172/job/141819689319
+- 0.60 + [128,512] 轮（B060）：
+  - acc16：https://github.com/Ascend/sglang/actions/runs/46574538358/job/142393660362
+  - perf16：https://github.com/Ascend/sglang/actions/runs/46574538358/job/142393660368
+  - perf8：https://github.com/Ascend/sglang/actions/runs/46574538358/job/142393660280
+- PR3 A3 acc 512 capture hang（B060 + 26.0.rc3，参考，不并入根因）：
+  https://github.com/sgl-project/sglang/actions/runs/46381257844/job/141746000750
+- 历史提单-2 修复验证（GLM 开图 91.9% PASS）：
+  https://github.com/Ascend/sglang/actions/runs/46801975600/job/143190456397
+- GLM 关图 A/B（92.9%）：
+  https://github.com/Ascend/sglang/actions/runs/46624613832/job/142563123865
+- 验证报告（GitHub）：
+  https://github.com/EdwardXuy/log-doc/blob/main/sglang-prefill-graph-pr53732-2026-11-30/PR53732-验证报告-PR2-PR3-2026-11-30.md
+- 分析报告（历史目录）：
+  https://github.com/EdwardXuy/log-doc/tree/main/sglang-prefill-graph-pr2-pr3-2026-11-28
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；sgl-project/sglang main + PR #53533（1eef13f9d）；Ascend 仓 PR2 #1483（93e41843）；Python 3.12；镜像 cann9.2.0-a3-B060 / cann9.2.0-a3-B050；叠加 #1529 + #1542 patch；--quantization modelslim / fp8；--speculative-algorithm DSPARK；--attention-backend dsv4；--moe-a2a-backend ascend_ops
+【必填】【硬件配置】：Ascend 910_93（A3）×16 卡单机，aarch64；acc16 为 --tp-size 16 --attn-dp-size 16；perf8 为 --tp-size 8 --attn-dp-size 8；perf16 为 --tp-size 16 --attn-dp-size 16
+
+【修复建议】：
+- 请驱动/算子团队确认 SparseFlashMlaMetadata 在 driver 25.5.1 / 25.5.2 / 26.0.rc3 / 26.1.1 上的 ABI 与参数校验差异，特别是 captured prefill graph replay 时 metadata 张量的 shape/stride/地址对齐要求；
+- 请 CI 管理员按 driver/firmware 给 A3 runner 打标签：验证与合入优先使用 26.0.rc3 / 9.0.0.3.220（或开发本地的 25.5.0 / 7.8.0.5.216），在问题闭环前避开 25.5.1 / 25.5.2 / 26.1.1；
+- 若 25.5.x 属于必须支持的发布 driver，请产品侧在 prefill graph replay 前增加 metadata 刷新/对齐兼容逻辑，或在检测到 driver 组合不支持时回退 eager 并给出明确告警；
+- 请在 26.0.rc3 / 9.0.0.3.220 节点上用 est_time=7200 复跑 A3 acc16（mem-fraction 0.59 + 单 128 桶），产出 accuracy；同时用同节点复跑 perf8 / perf16，确认 perf 路径是否也由 driver 决定；
+- 请确认 B060 镜像在 26.0.rc3 上 512 capture hang（PR3 exit 137）是否为镜像代码线额外回归；
+- 新镜像合入 #1529 / #1542 后，删除 overlay patch 并再回归一次 A3 acc16 / perf8 / perf16 + GLM 开图。
