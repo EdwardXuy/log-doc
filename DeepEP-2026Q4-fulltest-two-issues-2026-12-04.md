@@ -1,11 +1,12 @@
 # DeepEP 2026Q4 全量测试：两处用例问题分析报告
 
-- 日期：2026-12-04
-- 基线：`sgl-project/sgl-kernel-npu` `main@36bdc2e`
+- 日期：2026-12-04（2026-12-08 更新 #1165 复跑结果）
+- 基线：`sgl-project/sgl-kernel-npu` `main@36bdc2e`（首轮）；最新复跑 `main@6cff002`（含 #1165）
 - 全量 CI 载体：[PR #1149](https://github.com/sgl-project/sgl-kernel-npu/pull/1149)（test-only，跑完关闭）
 - 第二轮 run（历史）：[47241914570](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47241914570) / `33cb04d`
 - 第一轮 run（历史）：[47085564270](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47085564270) / `55fff08`
-- **最新真实失败 run：[47329199918](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918) / `c4513c7`（A5 SR step 11，mixed `diff=1.952e-4`）**
+- 历史真实失败 run：[47329199918](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918) / `c4513c7`（A5 SR step 11，mixed `diff=1.952e-4`；已由 #1165 修复，见 0.2）
+- **最新复跑（全绿）：[47975339941](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47975339941) / `d3cbfee`（2026-12-08，含 #1165）**
 
 ## 0. 结论速览
 
@@ -16,7 +17,7 @@
 | FP4 修复 | **生效**：`PASS=7 FAIL=0 KNOWN-FAIL=1`（bs256 全维顶格已转 known + 8 卡手工） |
 | MegaMoe 负例修复 | **生效**：`FullTest A5 MegaMoe` job 绿（neg1/2/3 均按预期拒绝） |
 | A3 窗口修复 | **生效**：`FullTest A3 MegaMoe` job 绿（experts1024、neg5 均通过） |
-| A5 混跑精度 | **真实失败（非 known）**：最新 `diff=1.95e-4 > 1e-4`；A/B `fp8_true=1.785e-4`、`fp8_false=1.19e-6`，误差来自 FP8 dispatch 量化，不是 #1072 |
+| A5 混跑精度 | **已解决（#1165，2026-12-08）**：复跑 mixed PASS（stock `DIFF_THRESHOLDS["fp8"]=2e-3`）；此前失败值 1.95e-4，A/B 证明误差来自 FP8 dispatch 量化，不是 #1072 |
 | A5 int8/bf16 拒绝层 | #998 后已变为测试脚本 `prepare_scene_weights` 的 `ValueError`，不是 CANN 平台拒绝；该负例是我们自己设计的 **TC_A5MEGAMOE_002 neg1/neg2**，仓库中没有对应用例文件 |
 
 ## 0.1 最新一轮结果（run 47329199918 / c4513c7）
@@ -36,6 +37,20 @@
 | lint | ✅ |
 
 失败步骤：[step 11](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:11:1)；A/B 证据：[step 10](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47329199918/job/145028238326#step:10:1)。
+
+## 0.2 #1165 合入后复跑（run 47975339941 / d3cbfee，2026-12-08）
+
+> #1165 将 mixed 断言从硬编码 `diff < 1e-4` 改为 `get_diff_threshold("pertoken_fp8_e4m3")`（main 中 `DIFF_THRESHOLDS["fp8"]=2e-3`）。全量 job 中该用例已移到“SR 阈值 sed（fp8→1e-4）”之前，按 main 原阈值执行。
+
+| 项 | 结果 |
+|---|---|
+| run 整体 | ✅ `completed success`；所有触发的 job 均为 success（`test-build-deepep-a2` 按路径 skipped），`finish` success |
+| FullTest A5 SR | ✅ success |
+| mixed | ✅ `PASS test_normal_and_low_latency.py_low_latency_test_mixed`（step 9） |
+| 其余 A5 SR | ✅ alltoall / SiTU / FP4 / K3 / ant / spec 全绿 |
+| 其他 job | ✅ A5 基线 9.1/9.2、A3 core/moe 9.1/9.2、A2 guards、MegaMoe A3/A5、A3/A5 MegaMoe、A3 guards、lint |
+
+证据：[step 9](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/47975339941/job/147171314811#step:9:1)；PR #1149 已更新到 `d3cbfee`（merge main #1165 + 调整 mixed 执行顺序）。
 
 ---
 
