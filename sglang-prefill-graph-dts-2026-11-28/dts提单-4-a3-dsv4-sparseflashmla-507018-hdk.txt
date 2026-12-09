@@ -1,0 +1,60 @@
+简要描述 :
+【测试提单】【sglang NPU PrefillCudaGraph】【A3】DSV4-Flash-W8A8 16P 开启 breakable prefill graph 后，HDK 25.5.x 上 capture 成功，但首个 replay 报 507018（kernelName=SparseFlashMlaMetadata，AI CPU kernel execution failed）；同一脚本/参数在 26.0.rc3 / 9.0.0.3.220 上正常。#53732 已修复 capture 阶段的 QLI metadata 2048/1024，但未解决该 replay 问题。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-project/sglang main（nightly head 38209afc397b72bcc8162d66b60c83debe643a49，已包含 #53732 merge d94fc7c3）；CANN 9.2.0；Python 3.12；Ascend 910_93（A3）16P。nightly 使用 ascend-ci CANN 基础镜像 + 当天 main 源码，不是 B0xx 镜像。
+【必填】【版本问题】：HDK 驱动/固件兼容性问题（25.5.x 复现，26.0.rc3 正常）
+【必填】【定位人员】：待定（HDK/驱动；PrefillCudaGraph 特性开发配合）
+【必填】【问题时间】：2026-12-02 首次在 PR2 观察到；2026-12-08 #53732 合入后 nightly 再次复现
+【必填】【初步结论】：#53732 已让 capture 阶段通过（QLI metadata 不再被分成 2048）；但首个 replay 时 SparseFlashMlaMetadata 在 AI CPU 上执行失败，报 507018。该错误只出现在 HDK 25.5.1/25.5.2，26.0.rc3 / 9.0.0.3.220 正常，属于 HDK 25.x 的算子/驱动兼容性问题，不是 #53732 的 metadata 分配问题，也不是用例参数问题。
+
+ ===========问题信息================
+【必填】【现象描述】：
+1) nightly PR NPU job（extra-c-acc-test-16-npu-a3，HDK 25.5.1）中，server 启动并成功 capture：
+   DSV4 NPU breakable prefill graph: compressor/indexer captured, max 1 request(s) per replay.
+2) 首个 replay/首个请求触发 sparse_flash_mla JIT 编译后，所有 rank 报：
+   RuntimeError: operator():../torch_npu/csrc/aten/common/LocalScalarDenseNpu.cpp:24
+   NPU function error: c10_npu::acl::AclrtSynchronizeStreamWithTimeout(copy_stream), error code is 507018
+   AI CPU kernel execution failed, ..., kernelName=SparseFlashMlaMetadata, errorCode=0x2a
+3) 随后出现 TokenizerManager/Scheduler watchdog timeout（soft=True），server 进程 rc=-9，用例 exit code 137，Test Summary 0/1。
+4) 同一 job 的另一个 partition（GLM5 top64 pruned）PASS，说明节点/容器本身可用。
+5) 同一测试文件、同一参数在 26.0.rc3 / 9.0.0.3.220 上 capture + GPQA 正常（跑到 193/198 后才被 5400s 超时截断），无 507018。
+
+【必填】【测试步骤】：
+1) A3 16P，TP16 / attn-dp-size16，main 源码；
+2) 运行 test/registered/npu/accuracy/deepseek_v4_flash/test_npu_deepseek_v4_flash_w8a8_8p_gpqa.py，关键参数：
+   --mem-fraction-static 0.59 --chunked-prefill-size 131072
+   --moe-a2a-backend ascend_ops --moe-ascend-ops-config '{"prefill":"allgather","decode":"low_latency"}'
+   --cuda-graph-backend-prefill breakable --cuda-graph-bs-prefill 128
+3) 观察 capture 成功后的首个 replay；
+4) 换 25.x 机器重复，仍复现（开发手工复现：同一脚本 26 可以正常拉起，25 报同样错误）。
+
+【选填】【影响评估】：nightly PR NPU 的 A3 acc16 持续红；A3 16P 的 prefill graph 在 25.x 池上无法验证，阻塞 SR1 accuracy；当前只能依赖 26.0.rc3 / 9.0.0.3.220 节点。
+
+【选填】【原因分析】：
+1) #53732 只改了 Dsv4PrefillGraphMetadata.allocate 的 per-producer 分配，解决 capture 时 li_quant_metadata 被分成 2048 的问题；
+2) 本次 capture 已成功，说明 metadata 形状问题已解决；
+3) 首个 replay 的 SparseFlashMlaMetadata 在 AI CPU 执行失败（aicpu exception，507018），是 HDK 25.5.x 的 kernel/driver 兼容性问题；
+4) 26.0.rc3 同代码同参数正常，说明不是 sglang 用例参数或 metadata 分配问题；
+5) 25.5.x 上不同机器均复现，排除单机环境。
+
+【必填】【定位信息】：
+- nightly（HDK 25.5.1，失败）：https://github.com/sgl-project/sglang/actions/runs/48056520995/job/147446582658
+- PR2（HDK 25.5.2，失败）：https://github.com/Ascend/sglang/actions/runs/46865664372/job/143409858537
+- PR2（HDK 25.5.1，失败）：https://github.com/Ascend/sglang/actions/runs/46837370735/job/143309111304
+- 26.0.rc3（capture + eval 正常）：https://github.com/Ascend/sglang/actions/runs/46838873228/job/143325361169
+- #53732（已合入）：https://github.com/sgl-project/sglang/pull/53732
+- 关联单：dts提单-1-a3-dsv4-qli-metadata-2048.txt（QLI 2048，已由 #53732 修复）
+- 临时规避 PR（仅关闭 A3 prefill graph）：https://github.com/sgl-project/sglang/pull/56514
+- 用例：https://github.com/sgl-project/sglang/blob/main/test/registered/npu/accuracy/deepseek_v4_flash/test_npu_deepseek_v4_flash_w8a8_8p_gpqa.py
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；sglang main 38209afc（含 #53732）；Python 3.12；nightly 使用 ascend-ci CANN 9.2.0-a3 基础镜像 + 源码；--quantization modelslim；--speculative-algorithm DSPARK
+【必填】【硬件配置】：Ascend 910_93（A3）×16 卡单机，aarch64；--tp-size 16 --attn-dp-size 16
+
+【修复建议】：
+- 优先将 A3 16P 的 prefill graph 验证/CI 固定到 26.0.rc3 / 9.0.0.3.220 节点；
+- 请 HDK 侧确认 25.5.1/25.5.2 上 SparseFlashMlaMetadata 的 ABI/固件兼容性，给出修复版本；
+- 短期如必须在 25.x 上跑 nightly，建议先回退 A3 用例的 prefill graph 参数（只改 test_npu_deepseek_v4_flash_w8a8_8p_gpqa.py），避免 nightly 持续红；
+- 修复后回归 25.5.1/25.5.2 的 A3 16P capture + 首个 replay + GPQA/GSM8K。
