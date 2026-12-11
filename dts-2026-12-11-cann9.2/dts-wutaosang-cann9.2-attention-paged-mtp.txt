@@ -21,7 +21,8 @@
 【选填】【原因分析】：见 SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md 第 3/7 节，归类为 Triton/BiSheng 编译器问题，建议编译器团队用 9.2 工具链复现，kernel 作者配合调整 tiling/编译参数。
 【必填】【定位信息】：
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/attention/test_paged_mtp_attention.py
-  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  PR 流水线(job, attention/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211569521
+  Daily 流水线(job, 9.2.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275168
   失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
 
  ============配置信息================

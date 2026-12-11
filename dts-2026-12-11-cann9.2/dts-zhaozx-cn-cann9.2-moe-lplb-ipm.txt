@@ -28,8 +28,10 @@
 【必填】【定位信息】：
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/moe/lplb/test_lplb_solve_ipm.py
   实现 https://github.com/sgl-project/sgl-kernel-npu/blob/main/python/sgl_kernel_npu/sgl_kernel_npu/implementation/triton/moe/lplb/solve_ipm.py
-  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
-  Daily 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947
+  PR 流水线(job, moe/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211571494
+  PR 流水线(job, moe/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211571433
+  Daily 流水线(job, 9.2.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275168
+  Daily 流水线(job, 9.2.0/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275297
   失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md（第 4.3 节）
 
  ============配置信息================

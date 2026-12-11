@@ -24,8 +24,10 @@
 【选填】【原因分析】：见失败分析文档第 3/4/7 节。精度需按 9.2 编译产物逐项比对；AICore 507015 需用 9.2 工具链复现；lock 丢失属测试基础设施（torch_extensions 缓存并发）问题，建议预创建或串行化。
 【必填】【定位信息】：
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/hyper_conn/test_mhc_pre_sinkhorn.py
-  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
-  Daily 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947
+  PR 流水线(job, hyper_conn/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211569136
+  PR 流水线(job, hyper_conn/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211569223
+  Daily 流水线(job, 9.2.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275168
+  Daily 流水线(job, 9.2.0/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275297
   失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
 
  ============配置信息================

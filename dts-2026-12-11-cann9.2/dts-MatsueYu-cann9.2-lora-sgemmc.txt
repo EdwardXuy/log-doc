@@ -26,7 +26,9 @@
 【必填】【定位信息】：
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/lora/test_sgemmc_expand.py
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/lora/test_sgemmc_shrink.py
-  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  PR 流水线(job, lora/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211570571
+  PR 流水线(job, lora/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211570584
+  Daily 流水线(job, 9.2.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275168
   失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
 
  ============配置信息================

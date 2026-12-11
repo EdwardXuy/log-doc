@@ -21,8 +21,7 @@
 【选填】【原因分析】：torch.utils.cpp_extension 的 BuildExtension 使用 <cache>/<ext>/lock 文件做构建互斥；并发/残留清理导致 lock 不存在时报错。与 CANN 9.2 算子实现无关（同文件 950 与 PR 均通过）。
 【必填】【定位信息】：
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/attention/test_mlaprolog_v4.py
-  Daily #1183 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48711959671
-  失败 job https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48711959671/job/149737191602
+  Daily #1183 流水线(job, 9.2.0/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48711959671/job/149737191602
 
  ============配置信息================
 【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12

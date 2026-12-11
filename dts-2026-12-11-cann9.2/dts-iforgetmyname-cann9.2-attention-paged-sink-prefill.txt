@@ -21,7 +21,8 @@
 【选填】【原因分析】：见 SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md 第 4/7 节；UB overflow 为编译期容量校验失败，属编译器/kernel tiling 联合问题。
 【必填】【定位信息】：
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/attention/test_paged_attention_sink_prefill.py
-  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  PR 流水线(job, attention/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211569394
+  Daily 流水线(job, 9.2.0/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275297
   失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
 
  ============配置信息================

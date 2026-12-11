@@ -26,8 +26,10 @@
 【必填】【定位信息】：
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/indexer/test_pool_key_indexer.py
   测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/mem_cache/test_kpool_assemble_softmax_rotate_write_cache.py
-  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
-  Daily 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947
+  PR 流水线(job, indexer/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211569049
+  PR 流水线(job, indexer/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211569135
+  PR 流水线(job, mem_cache/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211569296
+  Daily 流水线(job, 9.2.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947/job/143198275168
   失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
   备注：test_pool_key_indexer.py 主要由 IceShip423 创建（另有 1 次来自 chris-void-777），归属 IceShip423。
 
