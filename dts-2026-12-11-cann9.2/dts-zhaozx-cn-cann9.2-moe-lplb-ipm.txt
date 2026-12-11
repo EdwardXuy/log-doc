@@ -1,0 +1,37 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 环境下运行 moe/lplb/test_lplb_solve_ipm.py，编译时间爆炸（tl.static_range 全展开）且 test_solve_ipm_converging_instance 精度失败（7/7 mismatch，max abs 0.5）。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）；相关实现来自已合入的 #1049（commit 3ca921d）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露；#1049 引入的 triton_cann920 实现未在 CI 验证）
+【必填】【定位人员】：zhaozx-cn
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：CANN 9.2 下 auto 选择 triton_cann920（ipm_kernel_cann92 用 tl.static_range 全展开），48×82 生产形状编译时间从秒级涨到数十分钟（A5 单文件 54.5min，A3 >79min 未结束，直接导致 A3 Daily 180min 超时、41 个文件未执行）；且 test_solve_ipm_converging_instance 精度不对，疑似返回全 0.5 未收敛哨兵。该实现来自 #1049，非本 PR 引入，但本 PR 首次启用 9.2 才暴露。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) 编译性能：moe/lplb/test_lplb_solve_ipm.py 在 A3/9.2 运行 >79min 未结束，A5/9.2 单文件 54.5min；根因为 triton_cann920 的特化 kernel 编译开销。
+  2) 精度：test_solve_ipm_converging_instance 在 950 上 7/7 mismatch，max abs 0.5，max rel 5.54e8。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3   # 或 950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/moe/lplb/test_lplb_solve_ipm.py -q -x
+【选填】【影响评估】：直接导致 A3 Daily 9.2 job 超时，尾部 41 个测试文件完全未执行；同时该文件精度不可信。
+【选填】【原因分析】：auto 在 9.2 上固定走 triton_cann920（operators/moe/lplb/solve_ipm.py L11-15）；ipm_kernel_cann92 用 tl.static_range 全展开正向消元+反向回代（implementation/triton/moe/lplb/solve_ipm.py L305-329），NC=48 时 MLIR 体量爆炸。对照现有 triton 实现的 tl.range 滚动循环（同文件 L95-97 注释已记录展开代价）。
+  修复建议（优先级）：
+    A. 把 ipm_kernel_cann92 的 tl.static_range 改回 tl.range；
+    B. 或让 9.2 继续选择 rolled 的 triton 实现，暂不启用 triton_cann920；
+    C. 修好精度前不应让 auto 走 cann92（converging 用例疑似返回全 0.5 哨兵）。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/moe/lplb/test_lplb_solve_ipm.py
+  实现 https://github.com/sgl-project/sgl-kernel-npu/blob/main/python/sgl_kernel_npu/sgl_kernel_npu/implementation/triton/moe/lplb/solve_ipm.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  Daily 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md（第 4.3 节）
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）

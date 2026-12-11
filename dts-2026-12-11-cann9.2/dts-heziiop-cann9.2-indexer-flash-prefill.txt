@@ -1,0 +1,34 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 / A3 环境下运行 indexer/test_flash_prefill_bnsd_indexer.py 与 test_flash_prefill_bnsd_with_topk_idx.py，均报 AICore 507015（VEC 访问 UB 地址未对齐）。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露）
+【必填】【定位人员】：heziiop
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：prefill indexer 两个用例在 A3/9.2 下 AICore 507015，报 VEC 指令访问的 UB 地址未对齐（_prefill_topk_from_score_kernel）；需用 9.2 工具链复现并修正对齐。950 通过。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) test_flash_prefill_bnsd_indexer[auto-vs-torch_native-edge-query-tail-and-nonpow2-q-block-max-dtype0]；AICore 507015，"The UB address accessed by the VEC instruction is not aligned"（_prefill_topk_from_score_kernel）。
+  2) test_flash_prefill_bnsd_with_topk_idx[auto-vs-torch_native-edge-single-block-max-dtype0]；AICore 507015，同上 UB 地址未对齐。
+  仅 A3 复现。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/indexer/test_flash_prefill_bnsd_indexer.py -q -x
+  pytest tests/python/operators/indexer/test_flash_prefill_bnsd_with_topk_idx.py -q -x
+【选填】【影响评估】：CANN 9.2.0 + A3 下 prefill indexer 无法运行，阻塞 indexer 在 9.2 的回归。
+【选填】【原因分析】：见失败分析文档第 4/7 节，AICore 507015 + UB 地址未对齐，属算子/编译器侧对齐问题，需用 9.2 工具链复现定位。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/indexer/test_flash_prefill_bnsd_indexer.py
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/indexer/test_flash_prefill_bnsd_with_topk_idx.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3），aarch64，runner linux-aarch64-a3-800t-2

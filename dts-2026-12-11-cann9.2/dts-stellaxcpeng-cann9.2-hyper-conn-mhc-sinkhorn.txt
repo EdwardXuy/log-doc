@@ -1,0 +1,33 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 环境下运行 hyper_conn/test_mhc_pre_sinkhorn.py，950 出现精度偏差（output[2] 16/16 mismatch，max abs 0.7076），A3 出现 AICore 507015。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露）
+【必填】【定位人员】：stellaxcpeng
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：950 为精度偏差，A3 为 AICore 507015（VEC 访问 UB 越界/GM 地址超过 48bit）；另有 A3 PR 侧 torch_extensions 编译缓存 lock 丢失的基建现象，需分别排查。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  950：test_mhc_pre_sinkhorn[auto-vs-torch_native-1e-06-1e-06-dtype0-glm53-flash-decode-1x4x4096]；output[2] 精度不符，16/16 mismatch，max abs 0.7076。
+  A3：test_mhc_pre_sinkhorn 同用例；AICore 507015，fftsplus aivector error，VEC 访问 UB 越界 / GM 地址超过 48bit，当前算子 aclnnCat。
+  A3（PR 侧另一次）：FileNotFoundError: .../torch_extensions/py312_cpu/mhc_pre_sinkhorn/lock（编译缓存竞争）。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3   # 或 950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/hyper_conn/test_mhc_pre_sinkhorn.py -q -x
+【选填】【影响评估】：CANN 9.2.0 下 mHC pre/sinkhorn 精度与运行稳定性均异常，阻塞该特性在 9.2 的回归。
+【选填】【原因分析】：见失败分析文档第 3/4/7 节。精度需按 9.2 编译产物逐项比对；AICore 507015 需用 9.2 工具链复现；lock 丢失属测试基础设施（torch_extensions 缓存并发）问题，建议预创建或串行化。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/hyper_conn/test_mhc_pre_sinkhorn.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  Daily 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）

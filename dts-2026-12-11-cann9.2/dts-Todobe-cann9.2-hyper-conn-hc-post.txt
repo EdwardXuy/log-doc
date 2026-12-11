@@ -1,0 +1,29 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 环境下运行 hyper_conn/test_hc_post.py，算子显式拒绝 9.2（hc_post auto supports CANN 9.1.0 only），A3/950 均失败。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露）
+【必填】【定位人员】：Todobe
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：算子内部版本检查硬编码只支持 CANN 9.1.0，检测到 9.2.0 直接抛 RuntimeError。需 owner 在 9.2 上验证该算子后放开限制；验证前在 9.2 CI 显式 skip（当前已在 #1183 quarantine 列表）。
+
+ ===========问题信息================
+【必填】【现象描述】：失败用例 test_hc_post[auto-vs-torch_native-weight_dtype0-dtype0-edge-single-token-1x4096]；RuntimeError: hc_post auto supports CANN 9.1.0 only; detected CANN 9.2.0。A3、950 均复现。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3   # 或 950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/hyper_conn/test_hc_post.py -q -x
+【选填】【影响评估】：CANN 9.2.0 下 hc_post 算子整体不可用，阻塞 hyper_conn 在 9.2 的回归。
+【选填】【原因分析】：算子实现中存在 CANN 版本白名单（仅 9.1.0），需评估 9.2 兼容性后放开；见失败分析文档第 3/7 节“算子显式拒绝 CANN 9.2”。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/hyper_conn/test_hc_post.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）

@@ -1,0 +1,29 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 / A5(950) 环境下运行 attention/test_paged_mtp_attention.py，Triton-Ascend 编译出现 MLIRCompilationError（bishengir-compile SIGSEGV），导致 paged MTP attention 用例失败。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露）
+【必填】【定位人员】：wutaosang
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：Triton-Ascend 3.6.0 / BiShengIR 在 CANN 9.2.0 下编译该 kernel 失败，疑似 Vector Layout Analysis 失败导致 bishengir-compile 段错误；属编译器侧问题，非算子算法问题。
+
+ ===========问题信息================
+【必填】【现象描述】：失败用例 test_paged_mtp_attention[auto-vs-torch_native-irregular-group-and-head-False-dtype0]；报 triton.compiler.errors.MLIRCompilationError，bishengir-compile SIGSEGV 11，日志含 "Vector Layout Analysis Failure"、"No Solve"。仅 950(A5) 复现，A3 通过。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/attention/test_paged_mtp_attention.py -q -x
+【选填】【影响评估】：CANN 9.2.0 + A5 下 paged MTP attention 无法编译运行，阻塞该特性在 9.2 的回归。
+【选填】【原因分析】：见 SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md 第 3/7 节，归类为 Triton/BiSheng 编译器问题，建议编译器团队用 9.2 工具链复现，kernel 作者配合调整 tiling/编译参数。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/attention/test_paged_mtp_attention.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann/cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 950（A5，4 卡），x86_64/amd64，runner linux-amd64-a5-1

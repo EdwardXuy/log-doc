@@ -1,0 +1,34 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 环境下运行 lora/test_sgemmc_expand.py 与 test_sgemmc_shrink.py，A3/950 均报 AICore 507014（aicore timeout，aclnnCat）。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露）
+【必填】【定位人员】：MatsueYu
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：sgemmc expand/shrink 在 9.2 下 AICore 507014 超时，进程当前算子 aclnnCat；需用 9.2 工具链复现并排查 kernel 执行时长/编译产物。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) test_sgemmc_expand[auto-vs-torch_native-model-scale-all-ranks-dtype1]；AICore 507014（aicore timeout），aclnnCat。
+  2) test_sgemmc_shrink[auto-vs-torch_native-model-scale-all-ranks-dtype1]；AICore 507014（aicore timeout），aclnnCat。
+  A3、950 均复现。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3   # 或 950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/lora/test_sgemmc_expand.py -q -x
+  pytest tests/python/operators/lora/test_sgemmc_shrink.py -q -x
+【选填】【影响评估】：CANN 9.2.0 下 lora sgemmc expand/shrink 全部超时失败，阻塞 lora 在 9.2 的回归。
+【选填】【原因分析】：见失败分析文档第 3/4/7 节，AICore 507014 为 kernel 执行超时，需用 9.2 工具链复现并检查是否存在死循环/资源等待或编译产物退化。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/lora/test_sgemmc_expand.py
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/lora/test_sgemmc_shrink.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）

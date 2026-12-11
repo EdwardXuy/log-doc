@@ -1,0 +1,36 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 环境下，indexer/test_pool_key_indexer.py（950 fp8 精度、A3 int8_paged 传参报错）与 mem_cache/test_kpool_assemble_softmax_rotate_write_cache.py（950 bf16 精度）失败。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露）
+【必填】【定位人员】：IceShip423
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：两处特性（GLM-5.3-Flash NPU Operators，commit 441594e）在 9.2 下分别表现为精度偏差与测试传参重复，需 owner 分项处理；同一作者的失败合并到本单。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) indexer/test_pool_key_indexer.py — 950：test_pool_key_indexer_fp8[auto-vs-torch_native-BSND]；output 不符 8/44 mismatch，max abs 4，max rel inf（精度）。
+  2) indexer/test_pool_key_indexer.py — A3：test_pool_key_indexer_int8_paged[auto-vs-torch_native]；TypeError: pool_key_indexer() got multiple values for keyword argument 'q_descale'（测试传参重复）。
+  3) mem_cache/test_kpool_assemble_softmax_rotate_write_cache.py — 950：test_kpool_assemble_softmax_rotate_write_cache[auto-vs-torch_native-bf16]；cache 不符 174/32768（0.5%），max abs 2.25（精度）。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3   # 或 950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/indexer/test_pool_key_indexer.py -q -x
+  pytest tests/python/operators/mem_cache/test_kpool_assemble_softmax_rotate_write_cache.py -q -x
+【选填】【影响评估】：CANN 9.2.0 下 pool_key_indexer（fp8/int8_paged）与 kpool write_cache 的精度/接口异常，阻塞 indexer、mem_cache 在 9.2 的回归。
+【选填】【原因分析】：见失败分析文档第 3/5/7 节。fp8/bf16 需按 9.2 编译产物比较误差来源（算法差异 or 编译器优化差异）；int8_paged 为测试代码重复传入 q_descale 关键字参数，修正测试传参即可。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/indexer/test_pool_key_indexer.py
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/mem_cache/test_kpool_assemble_softmax_rotate_write_cache.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  Daily 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804289947
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
+  备注：test_pool_key_indexer.py 主要由 IceShip423 创建（另有 1 次来自 chris-void-777），归属 IceShip423。
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）

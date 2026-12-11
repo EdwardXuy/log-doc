@@ -1,0 +1,29 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 / A3 环境下运行 attention/test_paged_attention_sink_prefill.py，Triton-Ascend 编译报 MLIRCompilationError（UB overflow），导致 paged attention sink prefill 用例失败。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1142 / #1183，分支 ci/kernel-cann-9.2，commit 9ba33db；CANN 9.2.0（2026-12-11 构建）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次接入 CI 后暴露）
+【必填】【定位人员】：iforgetmyname
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：CANN 9.2.0 下该 kernel 的 UB 使用超出容量，触发 MLIR 编译校验失败；需调整 tiling/UB 占用或与编译器团队确认 9.2 的 UB 分配规则。仅 A3 复现，950 通过。
+
+ ===========问题信息================
+【必填】【现象描述】：失败用例 test_paged_attention_sink_prefill[auto-vs-torch_native-page-aggregation-page64-False-sink-dtype0]；报 MLIRCompilationError：ub overflow, requires 2634240 bits while 1572864 bits available；bubble-up or verification failed。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/attention/test_paged_attention_sink_prefill.py -q -x
+【选填】【影响评估】：CANN 9.2.0 + A3 下 paged attention sink prefill 无法编译，阻塞该特性在 9.2 的回归。
+【选填】【原因分析】：见 SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md 第 4/7 节；UB overflow 为编译期容量校验失败，属编译器/kernel tiling 联合问题。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/attention/test_paged_attention_sink_prefill.py
+  PR 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1142-CANN9.2-CI失败分析-2026-12-02.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann/cann:kernel-9.2.0-a3-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3），aarch64，runner linux-aarch64-a3-800t-2
