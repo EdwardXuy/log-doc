@@ -1,0 +1,29 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-11日构建】【功能】在 CANN 9.2.0 / A3 环境下运行 attention/test_mlaprolog_v4.py，报 FileNotFoundError: torch_extensions 编译缓存 lock 缺失，导致用例失败（基础设施并发缓存竞争，非算子兼容问题）。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1183（分支 ci/kernel-cann-9.2-quarantine，基于 #1142），commit da95664；CANN 9.2.0（2026-12-11 Daily 首轮全量跑完）
+【必填】【版本问题】：新版本问题（CANN 9.2.0 首次真正跑完 A3 尾部文件后暴露；本质为测试基础设施 flake）
+【必填】【定位人员】：LinyuanLi0046
+【必填】【问题时间】：2026-12-11
+【必填】【初步结论】：失败不是 9.2 算子兼容问题，而是 torch_extensions 编译缓存目录的并发 lock 竞争：/root/.cache/torch_extensions/py312_cpu/inplace_partial_rotary_mul/lock 被并发创建/删除导致 FileNotFoundError。建议基础设施侧预创建或串行化 torch_extensions 缓存/预热扩展；确认稳定后可移出 quarantine。
+
+ ===========问题信息================
+【必填】【现象描述】：失败用例 test_mlaprolog_v4[auto-vs-torch_native-perf-shape-kimi-k3-tp4-t1-PA_BSND-w0-c16-no-rope]；报 FileNotFoundError: [Errno 2] No such file or directory: '/root/.cache/torch_extensions/py312_cpu/inplace_partial_rotary_mul/lock'。仅 A3/9.2 Daily 复现（PR group 与 950 均通过）。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.2.0
+  export NPU_HARDWARE=a3
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.2.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/attention/test_mlaprolog_v4.py -q -x
+【选填】【影响评估】：偶发失败会导致 Daily A3 9.2 整条 job 失败；本次已在 #1183 quarantine 列表临时规避。
+【选填】【原因分析】：torch.utils.cpp_extension 的 BuildExtension 使用 <cache>/<ext>/lock 文件做构建互斥；并发/残留清理导致 lock 不存在时报错。与 CANN 9.2 算子实现无关（同文件 950 与 PR 均通过）。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/attention/test_mlaprolog_v4.py
+  Daily #1183 流水线 https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48711959671
+  失败 job https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48711959671/job/149737191602
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 910B（A3），aarch64，runner linux-aarch64-a3-800t-2

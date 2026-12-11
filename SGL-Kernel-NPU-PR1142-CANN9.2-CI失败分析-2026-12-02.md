@@ -346,3 +346,40 @@ gh run view 46804289947 --job 143198275297 --log
 
 - Daily 9.1.0/A3 环境准备 16.3 min、测试 130 min、总耗时 148.5 min，已接近上限；9.2 的准备阶段多 13.6 min，再叠加 `test_lplb_solve_ipm.py` 的编译耗时，最终超时。
 - A5 9.2.0 同一文件耗时 54.5 min，但环境准备 26 min + 测试 120.6 min = 148 min，未超过 180 min，所以"看起来正常"。
+
+---
+
+## 11. 2026-12-11 复跑结果与隔离措施（PR #1183，基于 #1142）
+
+### 11.1 本轮改动
+
+1. **增大超时阈值**（#1142 与 #1183 均含）：Daily job/step `180 → 360` min；PR group job `180 → 300` min，每 group step `60 → 240` min。目的：让 A3/9.2 把原先未执行的 41 个文件跑一遍。
+2. **新增隔离机制**（仅 #1183）：`scripts/run_kernel_tests.sh` 支持 `KERNEL_TEST_SKIP`（`CANN|硬件|路径` 精确匹配，只在该 CANN+硬件组合跳过）；PR group 通过 `skip_tests` 输入、Daily 通过 job `env` 传入。
+3. **wheel 构建失败隔离**（采纳 review comment qybnb [P2]）：测试 job 由默认 `success()` 依赖改为 `!cancelled()`，某个 9.2 轮子构建失败不再连带跳过 9.1 测试。
+
+### 11.2 PR #1183 首轮 CI 结果（head da95664）
+
+- **PR 内核流水线 run 48711959848：100 个 job 全部 success**（含 4 个 wheel 构建、24 个 group × 2 CANN × 2 硬件）。隔离清单生效，9.1.0 与未受影响硬件仍全量。
+- **Daily run 48711959671：**
+  - `9.2.0 / 950`：✅ success（原 8 个 950 失败均被隔离）
+  - `9.1.0 / 950`：✅ success
+  - `9.2.0 / a3`：❌ failure —— **Total 207 / Passed 205 / Failed 2**（隔离 9 个 a3/9.2 文件后真正跑完尾部；不是超时）
+  - `9.1.0 / a3`：此轮因推送更新被 concurrency 取消，新轮重跑中
+
+### 11.3 新暴露的 2 个失败：均为 torch_extensions 缓存 lock flake（非 9.2 算子问题）
+
+| 测试文件 | 失败 case | 现象 | 作者 |
+| --- | --- | --- | --- |
+| `attention/test_mlaprolog_v4.py` | `test_mlaprolog_v4[...PA_BSND-w0-c16-no-rope]` | `FileNotFoundError: /root/.cache/torch_extensions/py312_cpu/inplace_partial_rotary_mul/lock` | LinyuanLi0046 |
+| `hyper_conn/test_mhc_post_dpskv4.py` | `test_mhc_post_dpskv4[...deepseek-v4-flash-decode-t1-hc4-h4096]` | `FileNotFoundError: /root/.cache/torch_extensions/py312_cpu/mhc_post/lock` | lilDss |
+
+结论：二者均为 torch.utils.cpp_extension 构建缓存 `<cache>/<ext>/lock` 并发竞争导致的偶发失败，与 CANN 9.2 算子兼容无关（同文件 950 与 PR 均通过）。这也解释了此前 PR A3 上 `test_mhc_pre_sinkhorn.py` 出现的同类 lock 丢失。
+
+**处理：** 已把这两个文件加入 `a3 / 9.2.0` 的 quarantine 列表（提交 532fa8f），并分别给 LinyuanLi0046、lilDss 补了 DTS 单。真正的修复应在基础设施侧：预创建/串行化 `torch_extensions` 缓存，或 job 内预热扩展。
+
+### 11.4 关键结论
+
+- 原先 A3/9.2 "41 个文件完全未执行" 的覆盖盲区已消除：本轮真正跑完 207 个文件，**除 2 个 lock flake 外全部通过**，说明这些目录（norm/quant/rope/sample/sampler/speculative/multimodal/moe 尾部）在 CANN 9.2.0 上算子兼容性正常。
+- 剩余 9.2 失败仍集中在已知的 11 个文件（编译/BiShengIR、算子拒绝 9.2、精度、AICore 507014/507015、lplb 编译爆炸），已按作者提单并隔离，待各 owner 修复后从 quarantine 移除。
+- `moe/lplb/test_lplb_solve_ipm.py` 的编译爆炸（`tl.static_range` 全展开）仍是 A3 9.1 与 9.2 的主要耗时来源之一，虽已在 9.2 隔离，但建议按 zhaozx-cn 单尽快修 `tl.static_range → tl.range`。
+
