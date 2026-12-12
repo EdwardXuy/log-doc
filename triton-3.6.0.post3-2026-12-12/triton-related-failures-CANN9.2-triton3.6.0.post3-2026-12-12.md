@@ -63,6 +63,7 @@
   FAILED ...::test_solve_ipm_converging_instance
   ```
 - **结论：编译时间爆炸已被新 triton 解决**（能正常编译、快速跑完），**但精度问题仍在**（源 #1049 实现，疑似返回 0.5 哨兵 / 不收敛）。建议该单更新为"编译已修复，精度待修"。
+- **✅ 已验证修复（2026-12-12）**：#1188（zhaozx-cn，`Fix solve_ipm with ta3.6`）合入后，在 main(含#1188)+triton 3.6.0.post3 的 #1142 重跑（head `68f490f4`）中，`moe (a3, 9.2)` 与 `moe (950, 9.2)` 均 **success**，`test_lplb_solve_ipm.py` 通过。job：[a3 150644826939](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48975199516/job/150644826939)、[950 150644826918](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48975199516/job/150644826918)。
 
 ### 附（非 triton，不计入上述 3 个）：`indexer/test_flash_prefill_bnsd_indexer.py` + `..._with_topk_idx.py`（a3）
 - 原提单：[dts-heziiop-cann9.2-indexer-flash-prefill.txt](https://github.com/EdwardXuy/log-doc/blob/main/dts-2026-12-11-cann9.2/dts-heziiop-cann9.2-indexer-flash-prefill.txt)
