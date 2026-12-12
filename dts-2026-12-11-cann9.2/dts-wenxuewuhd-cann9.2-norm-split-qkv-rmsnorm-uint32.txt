@@ -1,0 +1,32 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【CANN9.2.0 / triton-ascend 3.6.0.post3】在 A3 上运行 test_split_qkv_rmsnorm_rope_pos_cache_half_npu.py，报 triton 编译错误（后端禁止 uint32 cast），导致该 norm 用例在 9.2 无法运行。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR#1142，分支 ci/kernel-cann-9.2，commit 6c5e7e15；CANN 9.2.0；triton-ascend 3.6.0.post3（OBS 构建 20261211215203，配套 cann_shmem 1.9.0）
+【必填】【版本问题】：新版本问题（仅换用新 triton 3.6.0.post3 后出现；旧包 triton_ascend 3.6.0+dev20261105160244 下该用例通过）
+【必填】【定位人员】：wenxuewuhd（kernel 主要作者；用例作者 WayneLuo-HW）
+【必填】【问题时间】：2026-12-12
+【必填】【初步结论】：新 triton 后端 dtype_guard 禁止 uint32 作为 cast 目标；kernel fp32_to_bf16_rne() 使用 tl.cast(x, tl.uint32, bitcast=True) 做确定性 BF16 舍入，被新后端拒绝编译。
+
+ ===========问题信息================
+【必填】【现象描述】：CANN9.2.0/A3 运行该用例报：
+  triton.compiler.errors.CompilationError: at 3:8: def fp32_to_bf16_rne(x): u = tl.cast(x, tl.uint32, bitcast=True)
+  operator 'cast' does not support dtype 'uint32' (operand #2); supported dtypes on Atlas A2 products/Atlas A3 products: uint8,int8,int16,int32,int64,float16,float32,bfloat16,bool
+【必填】【测试步骤】：CANN 9.2.0 + triton 3.6.0.post3，A3 下运行：bash scripts/run_kernel_tests.sh norm（或直接 pytest tests/python/operators/norm/test_split_qkv_rmsnorm_rope_pos_cache_half_npu.py）
+【选填】【影响评估】：norm 组 test_split_qkv_rmsnorm_rope_pos_cache_half_npu 在 9.2 上无法运行；9.1（triton 3.2.2）不受影响。
+【选填】【原因分析】：python/sgl_kernel_npu/sgl_kernel_npu/norm/split_qkv_rmsnorm_rope_pos_cache_half_npu.py 第 16-21 行：
+  u = tl.cast(x, tl.uint32, bitcast=True)
+  lsb = (u >> 16) & 1
+  u = (u + (0x7FFF + lsb)) & 0xFFFF0000
+  return tl.cast(u, tl.float32, bitcast=True).to(tl.bfloat16)
+  新后端允许的 cast 目标不含 uint32。建议改为 int32 等价位运算：
+  u = tl.cast(x, tl.int32, bitcast=True)（>>16 仍取 bit16，& 掩码改用 -65536 即 0xFFFF0000 的 int32 表示）。
+【必填】【定位信息】：
+  PR#1142 内核 run 48951110560 / job 150567909959（norm, CANN 9.2.0, a3）：
+  https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48951110560/job/150567909959
+  源码：https://github.com/sgl-project/sgl-kernel-npu/blob/main/python/sgl_kernel_npu/sgl_kernel_npu/norm/split_qkv_rmsnorm_rope_pos_cache_half_npu.py#L16-L21
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；triton-ascend 3.6.0.post3（+ cann_shmem 1.9.0）；PyTorch/torch_npu 2.13；Python 3.12；docker 镜像 sglang:main-cann9.2.0-a3
+【必填】【硬件配置】：Ascend A3（910B 类），aarch64，runner linux-aarch64-a3
