@@ -1,13 +1,13 @@
 简要描述 :
-【测试提单】【sgl-kernel-npu流水线】【CANN9.2.0 / triton-ascend 3.6.0.post3】在 A3 上运行 test_split_qkv_rmsnorm_rope_pos_cache_half_npu.py，报 triton 编译错误（后端禁止 uint32 cast），导致该 norm 用例在 9.2 无法运行。
+【测试提单】【sgl-kernel-npu流水线】【CANN9.2.0 / triton-ascend 3.6.0.post3】kernel 使用了新 triton 后端不支持的 uint32 cast（算子未适配 cast dtype 约束），导致 test_split_qkv_rmsnorm_rope_pos_cache_half_npu.py 在 A3/9.2 无法编译运行。
 
 详细描述 :
  ============基本信息================
 【必填】【版本信息】：sgl-kernel-npu PR#1142，分支 ci/kernel-cann-9.2，commit 6c5e7e15；CANN 9.2.0；triton-ascend 3.6.0.post3（OBS 构建 20261211215203，配套 cann_shmem 1.9.0）
-【必填】【版本问题】：新版本问题（仅换用新 triton 3.6.0.post3 后出现；旧包 triton_ascend 3.6.0+dev20261105160244 下该用例通过）
+【必填】【版本问题】：算子兼容性问题（非 triton 缺陷）。kernel 使用的新 triton 3.6.0.post3 在 A2/A3 上不允许 uint32 cast；旧包 triton_ascend 3.6.0+dev20261105160244 允许，故切换后暴露。
 【必填】【定位人员】：wenxuewuhd（kernel 主要作者；用例作者 WayneLuo-HW）
 【必填】【问题时间】：2026-12-12
-【必填】【初步结论】：新 triton 后端 dtype_guard 禁止 uint32 作为 cast 目标；kernel fp32_to_bf16_rne() 使用 tl.cast(x, tl.uint32, bitcast=True) 做确定性 BF16 舍入，被新后端拒绝编译。
+【必填】【初步结论】：属算子侧未适配（非 triton 缺陷）——kernel fp32_to_bf16_rne() 使用 tl.cast(x, tl.uint32, bitcast=True) 做确定性 BF16 舍入；新 triton 3.6.0.post3 的 dtype_guard 在 A2/A3 上不允许 uint32 作为 cast 目标，需算子改用 int32 等价位运算。
 
  ===========问题信息================
 【必填】【现象描述】：CANN9.2.0/A3 运行该用例报：
