@@ -77,7 +77,7 @@
 | 用例 | 结果 | job | 说明 |
 |---|---|---|---|
 | `indexer/test_pool_key_indexer.py`（a3/950） | ✅ 已修复 | [indexer 950 job 150567908774](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48951110560/job/150567908774)；a3 见 job 150567908826 的失败清单已无它 | 由 main 上 `#1164` 修复，非 triton 因素 |
-| `norm/test_split_qkv_rmsnorm_rope_pos_cache_half_npu.py`（a3） | ❌ 新回归 | [norm (a3, 9.2.0) job 150567909959](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48951110560/job/150567909959) | 新 triton 后端 `dtype_guard` 禁止 `uint32` 作为 cast 目标；kernel `fp32_to_bf16_rne()` 用了 `tl.cast(x, tl.uint32, bitcast=True)` |
+| `norm/test_split_qkv_rmsnorm_rope_pos_cache_half_npu.py`（a3） | ❌ 算子未适配（非 triton 缺陷） | [norm (a3, 9.2.0) job 150567909959](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/48951110560/job/150567909959) | kernel `fp32_to_bf16_rne()` 用 `tl.cast(x, tl.uint32, bitcast=True)`；新 triton 3.6.0.post3 的 `dtype_guard` 不允许 uint32 cast，需算子改用 int32 |
 
 ---
 
@@ -88,8 +88,8 @@
   - `lplb_solve_ipm` 的 **编译时间爆炸已消除**（转为纯精度问题）。
 - **仍未解决（需算子侧调 kernel tile，非 triton 版本能解决）**：
   - `sink_prefill`(a3) 的 **UB overflow**（编译期 UB 预算超限）。
-- **新引入的回归**：
-  - `norm/...pos_cache_half_npu.py`(a3) 的 **`uint32` cast 被新后端禁止**（建议改为 `int32` 等价位运算，或该文件暂时隔离并提单）。
+- **算子兼容性（非 triton 缺陷，需算子适配）**：
+  - `norm/...pos_cache_half_npu.py`(a3)：kernel 用了新 triton 不允许的 `uint32` cast（建议算子改 `int32` 等价位运算；或该文件暂时隔离并提单）。
 
 ---
 
@@ -99,7 +99,7 @@
    - `dts-wutaosang`：标注"新 triton 3.6.0.post3 已修复（本轮 attention 950 通过）"。
    - `dts-zhaozx-cn`：标注"编译爆炸已修复，仍存在精度不收敛"。
    - `dts-iforgetmyname`：保持打开（UB overflow 未修复）；`dts-heziiop`（AICore 507015）与 triton 无关，另行跟踪。
-2. **norm 回归**：给算子 owner 提单，建议把 `fp32_to_bf16_rne` 的 `tl.cast(x, tl.uint32, bitcast=True)` 改为 `tl.cast(x, tl.int32, bitcast=True)` 并用 `& -65536` 掩码（位运算等价）。
+2. **norm（算子适配，非 triton 缺陷）**：已提单给算子 owner（wenxuewuhd），建议把 `fp32_to_bf16_rne` 的 `tl.cast(x, tl.uint32, bitcast=True)` 改为 `tl.cast(x, tl.int32, bitcast=True)` 并用 `& -65536` 掩码（位运算等价）。
 3. **是否采纳新 triton 入门**：收益明确（修 SIGSEGV、消除编译爆炸），代价是 norm 需适配；建议在修正 norm 后采纳。
 
 ---
