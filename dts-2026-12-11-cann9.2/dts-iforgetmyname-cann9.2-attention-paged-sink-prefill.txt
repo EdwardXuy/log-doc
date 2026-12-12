@@ -28,3 +28,8 @@
  ============配置信息================
 【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann/cann:kernel-9.2.0-a3-ubuntu22.04-py3.12
 【必填】【硬件配置】：Ascend 910B（A3），aarch64，runner linux-aarch64-a3-800t-2
+
+============ 更新 2026-12-12 ============
+经与开发确认：按官方文档 docs/api/zh/operators/attention/paged_attention_sink_prefill.md，该算子 triton 实现【仅 A5(arch35) 支持，A3(arch22) 未验证】。
+因此 A3 上的 MLIR ub overflow 属预期行为，非算子缺陷；正确做法是流水线在 A3 跳过该 kernel 用例（已在 CANN 9.2 pipeline 的 KERNEL_TEST_SKIP 中跳过 9.2.0|a3|tests/python/operators/attention/test_paged_attention_sink_prefill.py），A5(950) 正常执行。
+本单可降级为：非缺陷 / 环境不支持，按 A3 跳过处理；无需算子调 tiling 强行在 A3 运行。
