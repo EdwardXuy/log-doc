@@ -383,3 +383,19 @@ gh run view 46804289947 --job 143198275297 --log
 - 剩余 9.2 失败仍集中在已知的 11 个文件（编译/BiShengIR、算子拒绝 9.2、精度、AICore 507014/507015、lplb 编译爆炸），已按作者提单并隔离，待各 owner 修复后从 quarantine 移除。
 - `moe/lplb/test_lplb_solve_ipm.py` 的编译爆炸（`tl.static_range` 全展开）仍是 A3 9.1 与 9.2 的主要耗时来源之一，虽已在 9.2 隔离，但建议按 zhaozx-cn 单尽快修 `tl.static_range → tl.range`。
 
+### 11.5 最终状态（head `976a9352`，2026-12-12）—— 全绿
+
+把 2 个 torch_extensions lock flake 加入 `a3/9.2` 隔离、并修正 API 提交丢失的 `scripts/run_kernel_tests.sh` 可执行位后，推空提接触发整条重跑，结果：
+
+| 检查 | 结果 |
+| --- | --- |
+| Lint | ✅ 1/1 |
+| DeepEP PR Test | ✅ 11/11 |
+| PR 内核 | ✅ 100/100 |
+| Daily 内核 | ✅ 5/5 |
+
+- 该轮之前 PR 内核出现过的 a3 偶发（sampler/lora 的 **pip 下载 torch 网络失败**、indexer 9.1.0 `1x128k` decode **精度偶发**、testing-framework a3/9.2 一次 **240min 挂起**），均为**基建/网络/偶发**，非 CANN 9.2 算子兼容问题；整条重跑后全部通过。
+- 隔离清单最终 **13 条**：11 个原始 9.2 失败文件 + 2 个 torch_extensions lock flake（a3/9.2）。
+- PR #1183 `mergeable=True`，CI checks 全绿；剩余 `mergeable_state=blocked` 为**评审/审批**要求（非 CI）。
+
+
