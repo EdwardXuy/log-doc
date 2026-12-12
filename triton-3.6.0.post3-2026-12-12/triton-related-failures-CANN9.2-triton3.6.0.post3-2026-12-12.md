@@ -48,7 +48,7 @@
   [ConvertLinalgIRToBinary] ub overflow, requires 2105344 bits while 1572864 bits available!
   Failed to run BiShengHIR pipeline
   ```
-- **结论：未修复。** 属 kernel tiling/多缓冲导致 UB 超限，需算子侧调小 block 或关闭 multi-buffer。
+- **结论：非缺陷。** 按官方文档该算子 triton 实现仅 A5(arch35) 支持、A3(arch22) 未验证；A3 上 UB overflow 属预期，流水线在 A3 跳过该用例（`KERNEL_TEST_SKIP: 9.2.0|a3`），A5(950) 正常执行。
 
 ### 3.3 编译时间爆炸 —— `moe/lplb/test_lplb_solve_ipm.py`（a3 / 950）
 - 原提单：[dts-zhaozx-cn-cann9.2-moe-lplb-ipm.txt](https://github.com/EdwardXuy/log-doc/blob/main/dts-2026-12-11-cann9.2/dts-zhaozx-cn-cann9.2-moe-lplb-ipm.txt)
@@ -86,8 +86,8 @@
 - **新 triton 3.6.0.post3 的收益**：
   - `paged_mtp_attention`(950) 的 **SIGSEGV 已修复**；
   - `lplb_solve_ipm` 的 **编译时间爆炸已消除**（转为纯精度问题）。
-- **仍未解决（需算子侧调 kernel tile，非 triton 版本能解决）**：
-  - `sink_prefill`(a3) 的 **UB overflow**（编译期 UB 预算超限）。
+- **非缺陷（A3 不支持该算子，按文档跳过）**：
+  - `sink_prefill`(a3)：算子仅 A5 支持，A3 上 UB overflow 属预期 → 流水线在 A3 跳过（KERNEL_TEST_SKIP），A5 正常。
 - **算子兼容性（非 triton 缺陷，需算子适配）**：
   - `norm/...pos_cache_half_npu.py`(a3)：kernel 用了新 triton 不允许的 `uint32` cast（建议算子改 `int32` 等价位运算；或该文件暂时隔离并提单）。
 
@@ -98,7 +98,7 @@
 1. **DTS 更新**：
    - `dts-wutaosang`：标注"新 triton 3.6.0.post3 已修复（本轮 attention 950 通过）"。
    - `dts-zhaozx-cn`：标注"编译爆炸已修复，仍存在精度不收敛"。
-   - `dts-iforgetmyname`：保持打开（UB overflow 未修复）；`dts-heziiop`（AICore 507015）与 triton 无关，另行跟踪。
+   - `dts-iforgetmyname`：非缺陷（算子仅 A5 支持，A3 上按文档跳过该用例）；`dts-heziiop`（AICore 507015）与 triton 无关，另行跟踪。
 2. **norm（算子适配，非 triton 缺陷）**：已提单给算子 owner（wenxuewuhd），建议把 `fp32_to_bf16_rne` 的 `tl.cast(x, tl.uint32, bitcast=True)` 改为 `tl.cast(x, tl.int32, bitcast=True)` 并用 `& -65536` 掩码（位运算等价）。
 3. **是否采纳新 triton 入门**：收益明确（修 SIGSEGV、消除编译爆炸），代价是 norm 需适配；建议在修正 norm 后采纳。
 
