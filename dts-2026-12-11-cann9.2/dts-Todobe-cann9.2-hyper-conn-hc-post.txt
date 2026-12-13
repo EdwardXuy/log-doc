@@ -29,3 +29,13 @@
  ============配置信息================
 【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
 【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）
+
+============ 更新 2026-12-13（已修复验证） ============
+【状态】：已修复 —— PR #1191 [Fix][CI] Fix hyper_conn CI failures on CANN 9.2.0（2026-12-12 合入，改动 tests/python/operators/hyper_conn/test_hc_post.py）
+【验证环境】：main 528d1de1 + PR #1142 流水线改动（head 544ce31f，merge ref 7f0fe766）；CANN 9.2.0；Triton-Ascend 3.6.0.post3
+【验证流水线】：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740
+【验证 job（成功）】：
+  hyper_conn (CANN 9.2.0, 950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339624 —— success
+  hyper_conn (CANN 9.2.0, a3)  https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339637 —— success
+【日志证据】：两个 job 均输出 `PASSED: tests/python/operators/hyper_conn/test_hc_post.py`
+【后续】：#1183 隔离清单可移除 9.2.0|a3 与 9.2.0|950 的 test_hc_post.py

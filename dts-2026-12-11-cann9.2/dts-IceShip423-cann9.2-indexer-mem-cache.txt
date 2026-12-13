@@ -36,3 +36,22 @@
  ============配置信息================
 【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
 【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）
+
+============ 更新 2026-12-13（验证结论） ============
+【总体状态】：部分修复（indexer/pool_key_indexer 关闭；mem_cache 仍剩 fp8 子用例）
+【验证流水线】：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740（main 528d1de1 + #1142 流水线改动，CANN 9.2.0，triton 3.6.0.post3）
+
+1) indexer/test_pool_key_indexer.py —— 已修复（#1164，2026-12-07 合入；仅改该测试文件）
+   a3  job https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339600 —— success
+   950 job https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339614 —— success
+   日志证据：两个 job 均 `PASSED: tests/python/operators/indexer/test_pool_key_indexer.py`
+   结论：int8_paged 传参重复（q_descale）与 fp8 pool ordering 均已修复，本项关闭。
+
+2) mem_cache/test_kpool_assemble_softmax_rotate_write_cache.py —— 未完全修复
+   - bf16 精度子用例：已通过（950 job 中只剩 fp8 子用例失败；a3 job 整文件 success）。
+   - fp8 子用例仍失败：test_kpool_assemble_softmax_rotate_write_cache[auto-vs-torch_native-W-extend-q4096-np1024-fp8]
+     triton.compiler.errors.MLIRCompilationError（BiShengIR A5 regbase pipeline：`could not find next producer to fuse into container` / `Failed to run BiShengIR regbase pipeline`）。
+   - 该 fp8 失败在旧 triton dev 构建（head 6c5e7e15, job 150567909628）上同样存在，说明与 post3 升级无关；fp8 参数组合由 #1109（2026-11-27）新增覆盖。
+   - 950 job（失败）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339422
+   - a3  job（成功）：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339394
+   结论：本单拆分为“pool_key_indexer 已修复”+“mem_cache fp8 A5 编译问题待 triton/算子侧处理”，后者需继续跟踪（建议另立或保留本单尾项）。

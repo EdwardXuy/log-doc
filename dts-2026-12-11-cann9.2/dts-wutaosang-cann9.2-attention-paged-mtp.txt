@@ -28,3 +28,12 @@
  ============配置信息================
 【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann/cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
 【必填】【硬件配置】：Ascend 950（A5，4 卡），x86_64/amd64，runner linux-amd64-a5-1
+
+============ 更新 2026-12-13（已修复验证） ============
+【状态】：已修复 —— 由 triton-ascend 3.6.0.post3 升级解决（无算子代码改动；PR #1142 的 CI 改动把 9.2 的 triton 从 3.6.0+dev20261105160244 切到 3.6.0.post3，并安装配套 cann_shmem 1.9.0）
+【验证环境】：main 528d1de1 + PR #1142 流水线改动（head 544ce31f，merge ref 7f0fe766）；CANN 9.2.0；Triton-Ascend 3.6.0.post3
+【验证流水线】：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740
+【验证 job（成功）】：
+  attention (CANN 9.2.0, 950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339531 —— success
+【日志证据】：`PASSED: tests/python/operators/attention/test_paged_mtp_attention.py`（950 job）；a3 job 150927339551 中该用例同样 PASSED（该 job 仅 sink_prefill 失败）
+【后续】：#1183 隔离清单可移除 9.2.0|950 的 test_paged_mtp_attention.py

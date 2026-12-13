@@ -33,3 +33,14 @@
  ============配置信息================
 【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12
 【必填】【硬件配置】：Ascend 910B（A3），aarch64，runner linux-aarch64-a3-800t-2
+
+============ 更新 2026-12-13（已修复验证） ============
+【状态】：已修复 —— PR #1193 [Fix][CI][indexer] Pad small Triton prefill score tiles on Ascend A3 with CANN 9.2（WayneLuo-HW，2026-12-12 合入；改 implementation/triton/indexer/flash_prefill_bnsd_score*.py，属 kernel tiling 修复，与 triton 版本无关）
+【验证环境】：main 528d1de1（已含 #1193）+ PR #1142 流水线改动（head 544ce31f）；CANN 9.2.0；Triton-Ascend 3.6.0.post3
+【验证流水线】：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740
+【验证 job（成功）】：
+  indexer (CANN 9.2.0, a3)  https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339600 —— success
+  indexer (CANN 9.2.0, 950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339614 —— success
+【日志证据】：两个 job 均 `PASSED: tests/python/operators/indexer/test_flash_prefill_bnsd_indexer.py` 与 `PASSED: .../test_flash_prefill_bnsd_with_topk_idx.py`
+【说明】：#1193 自身标注 “Ascend 950 / triton 3.6.0.post3 未验证”，本次 a3+950 双平台在 post3 下均通过，覆盖了该缺口。
+【后续】：#1183 隔离清单可移除 9.2.0|a3 的 test_flash_prefill_bnsd_indexer.py 与 test_flash_prefill_bnsd_with_topk_idx.py

@@ -34,3 +34,11 @@
  ============配置信息================
 【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0+dev20261105160244；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；Python 3.12.15；镜像 cann:kernel-9.2.0-a3-ubuntu22.04-py3.12 / cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
 【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）
+
+============ 更新 2026-12-13（复验） ============
+【状态】：未修复（A3/950 均复现，与 triton 版本无关）
+【验证流水线】：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740（main 528d1de1，CANN 9.2.0，triton 3.6.0.post3）
+  lora (a3, 9.2)：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339947 —— failure
+  lora (950, 9.2)：https://github.com/sgl-project/sgl-kernel-npu/actions/runs/49062867740/job/150927339975 —— failure
+【报错原文】：`KernelLaunch failed: .../concat_d/ConcatD_..._high_performance.o` → `RuntimeError: ... current working operator name is aclnnCat`（AICore 507014 超时链路）
+【处置】：#1183 保留 4 条隔离项（9.2.0|a3 / 9.2.0|950 × test_sgemmc_expand.py / test_sgemmc_shrink.py），待 CANN 9.2 修正 ConcatD 编译产物后回归。
