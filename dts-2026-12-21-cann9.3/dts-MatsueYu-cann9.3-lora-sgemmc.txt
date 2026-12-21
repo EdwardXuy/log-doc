@@ -1,0 +1,40 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】在 CANN 9.3.0 环境下运行 lora/test_sgemmc_expand.py 与 test_sgemmc_shrink.py，950 报 AICore 507015（aicore error，device error type 3），a3 通过。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1265，分支 ci/kernel-cann-9.3.0，commit 748c0ff；CANN 9.3.0.P250（2026-12-18 构建）
+【必填】【版本问题】：新版本问题（CANN 9.3.0 首次接入 CI 后暴露）
+【必填】【定位人员】：MatsueYu（另有 chris-void-777）
+【必填】【问题时间】：2026-12-21
+【必填】【初步结论】：sgemmc expand/shrink 在 9.3.0/950 下 aicore 执行异常（error code 507015，aicore error code 259，core id 0–4、18–22、36–40），首次报错落在 LocalScalarDenseNpu.cpp:24（.item() 同步读），随后在用例内打印张量时再次报错（expand 当前算子 aclnnCat，shrink 当前算子 aclnnIsFinite）；与 CANN 9.2.0 的 AICore 507014（aicore timeout，aclnnCat，A3/950 均复现）为同一算子族问题，需用 9.3 工具链在 950 上复现排查。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) test_sgemmc_expand[auto-vs-torch_native-single-slice-all-ranks-dtype0]；
+     RuntimeError: operator():../torch_npu/csrc/aten/common/LocalScalarDenseNpu.cpp:24 NPU function error: device error type 3, error code is 507015
+     [Error]: The aicore execution is abnormal. ... the error is aicore error, core id is 0..4 / 18..22 / 36..40, error code = 259, dump info: pc start: 0x12004107f000
+     后续在用例内打印张量时再次报错：RunOpApiV2:.../torch_npu/csrc/framework/OpCommand.cpp:280 NPU function error: device error type 3, error code is 507015（expand 当前算子 aclnnCat；shrink 当前算子 aclnnIsFinite）
+  2) test_sgemmc_shrink[auto-vs-torch_native-legacy-shape-dtype0]；同类错误（NPU function error: device error type 3, error code is 507015），FAILED 行：RuntimeError: The Inner error is reported as above. The process exits for this inner error, and the current working operator name is aclnnIsFinite.
+  3) 仅 950 复现：PR lora/950 2 个用例、Daily 950 同 2 个用例；lora/a3 job 通过。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.3.0
+  export NPU_HARDWARE=950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.3.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/lora/test_sgemmc_expand.py -q -x
+  pytest tests/python/operators/lora/test_sgemmc_shrink.py -q -x
+【选填】【影响评估】：CANN 9.3.0/950 下 lora sgemmc expand/shrink 各 1 个 case 失败，lora 组其余用例通过；a3 不受影响。
+【选填】【原因分析】：见失败分析文档；9.3.0 错误码由 9.2.0 的 507014（aicore timeout）变为 507015（aicore error），复现范围由 A3+950 收敛为仅 950，需在 950 + 9.3 工具链上复现，确认是 kernel 编译产物/算子实现问题还是设备侧异常。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/lora/test_sgemmc_expand.py
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/lora/test_sgemmc_shrink.py
+  PR 流水线(job, lora/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764377351
+  PR 流水线(job, lora/a3, 通过) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764377397
+  Daily 流水线(job, 9.3.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188/job/156730880245
+  参考（CANN 9.2.0 同族问题）https://github.com/sgl-project/sgl-kernel-npu/actions/runs/46804290210/job/143211570571
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1265-CANN9.3-CI失败分析-2026-12-21.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.3.0.P250；Triton-Ascend 3.6.0.post3；PyTorch 2.15.0+cpu；torch_npu 2.15.0.dev20261120（cp312）；Python 3.12.16；镜像 cann:9.3.0.P250-950-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）；对照：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2，通过）

@@ -1,0 +1,52 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】在 CANN 9.3.0 环境下运行 indexer/test_indexer_prologue_k_dsl.py，950 上 pytest 进程段错误（exit code 139），崩溃点为 CANN 包内置 cannbotdsl/types/_integer.py 的 __str__/__repr__；A3 同用例通过。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1265，分支 ci/kernel-cann-9.3.0，commit 748c0ff；CANN 9.3.0.P250（2026-12-18 构建）
+【必填】【版本问题】：新版本问题（CANN 9.3.0 首次接入算子流水线后暴露；CANN 9.2.0 的 950 上该用例通过）
+【必填】【定位人员】：AkiYangDev
+【必填】【问题时间】：2026-12-21
+【必填】【初步结论】：950 上该用例本身先失败，pytest 在生成失败报告（repr 异常参数）时调用 CANN 包内置 cannbotdsl 的整型对象 __str__/__repr__（/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/cannbotdsl/types/_integer.py:354/357）触发段错误，进程以 exit code 139 退出，无 pytest 汇总行，真实失败原因被掩盖。崩溃发生在 toolkit 内置 cannbotdsl，疑与“toolkit 内置 cannbotdsl 遮蔽 pip cannbot-dsl 0.8.0”同源（见 dsl-cannbotdsl-import 提单）；A3 同用例 PASSED。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) PR 流水线 indexer (CANN 9.3.0, 950) 与 Daily 流水线 (CANN 9.3.0, 950) 均复现，runner 记录：
+     FAILED: tests/python/operators/indexer/test_indexer_prologue_k_dsl.py (exit code: 139)
+  2) 日志原文（节选）：
+     Fatal Python error: Segmentation fault
+     Current thread 0x00007f0385f64740 (most recent call first):
+       File "/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/cannbotdsl/types/_integer.py", line 354 in __str__
+       File "/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/cannbotdsl/types/_integer.py", line 357 in __repr__
+       File ".../_pytest/_io/saferepr.py", line 74 in repr_instance
+       ...
+       File ".../_pytest/_code/code.py", line 936 in repr_args
+       File ".../_pytest/nodes.py", line 477 in _repr_failure_py
+       File ".../_pytest/runner.py", line 385 in pytest_runtest_makereport
+     Extension modules: numpy._core._multiarray_umath, ..., torch._C, torch_npu._C, acl (total: 15)
+  3) 无 FAILED/ERROR 用例行（进程在写报告阶段崩溃），该文件计为 1 个失败文件；同 job 其余失败为 triton-ascend 编译问题（见另一单）。
+  4) A3（CANN 9.3.0, a3）同文件 PASSED；CANN 9.2.0 的 950 Daily 全量 238 个文件全部通过。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.3.0
+  export NPU_HARDWARE=950
+  # 测试镜像 cann:9.3.0.P250-950-ubuntu22.04-py3.12（基础 CANN 镜像，已含 torch 2.15.0+cpu）
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.3.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/indexer/test_indexer_prologue_k_dsl.py -q -x
+  # 复现段错误后，去掉 -x / 加 -p no:cacheprovider 或用 --tb=line 观察真实失败原因
+【选填】【影响评估】：CANN 9.3.0 下 indexer 组该 DSL 用例在 950 上无法给出失败原因，且进程崩溃会掩盖同文件后续用例结果；阻塞 indexer 在 9.3.0/950 的回归。
+【选填】【原因分析】：
+  - 崩溃点位于 CANN 包内置 cannbotdsl（/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/cannbotdsl），950 上该包优先于镜像内 pip 版 cannbot-dsl 0.8.0 被解析（崩溃栈模块路径可见；本次日志未打印 PYTHONPATH 原文），疑与 dsl-cannbotdsl-import 提单同一遮蔽问题。
+  - _integer.py 的 __str__/__repr__ 段错误，说明该整型对象持有已失效的底层指针或设备上下文（用例失败后对象生命周期/设备状态异常），在纯 Python repr 路径上崩溃。
+  - 建议排查顺序：① 在 950 上让 pip 版 cannbot-dsl 0.8.0 优先生效（调整 sys.path 或移除 toolkit 内置 cannbotdsl）后复跑，判断是否与 dsl-cannbotdsl-import 同因；② 若仍失败，用 --tb=line 或屏蔽 saferepr 拿到真实异常，再定位用例本身；③ cannbotdsl 侧修复 _integer.py 的 repr 健壮性（对象失效后不应崩溃）。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/indexer/test_indexer_prologue_k_dsl.py
+  PR 流水线(job, indexer/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764373779
+  PR 流水线(job, indexer/a3, 同文件 PASSED) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764374321
+  Daily 流水线(job, 9.3.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188/job/156730880245
+  关联提单 dsl-cannbotdsl-import（同为 toolkit 内置 cannbotdsl 遮蔽问题）
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1265-CANN9.3-CI失败分析-2026-12-21.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.3.0.P250；Triton-Ascend 3.6.0.post3（同时安装依赖 triton 3.6.0）；PyTorch 2.15.0+cpu（基础镜像预装）；torch_npu 2.15.0.dev20261120（cp312）；Python 3.12.16；镜像 cann:9.3.0.P250-950-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）；对照：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）同用例通过

@@ -1,0 +1,51 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】CANN 9.3.0.P250（950/A5）下 3 个 cannbot-dsl 用例 ImportError：ascend-toolkit 自带 cannbotdsl 遮蔽镜像内 pip 版 cannbot-dsl，缺少 cannbotdsl.tensor.reinterpret / cannbotdsl.ops.memcpy.relu / cannbotdsl.ops.memcpy.pad。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1265，分支 ci/kernel-cann-9.3.0，commit 748c0ff；CANN 9.3.0.P250（2026-12-18 构建）
+【必填】【版本问题】：新版本问题（CANN 9.3.0 首次接入算子流水线后暴露；CANN 9.2.0 无此问题）
+【必填】【定位人员】：AkiYangDev（3 个用例主要作者；attention dsl 另有 cl-vv-h，quant_sparse_lightning_indexer_dsl 另有 BourneSun0527）
+【必填】【问题时间】：2026-12-21
+【必填】【初步结论】：950(A5) CANN 9.3.0.P250 包的 /usr/local/Ascend/ascend-toolkit/latest/python/site-packages 下自带 cannbotdsl，950 上 import cannbotdsl 解析到该目录（3 条 ImportError 的模块路径均可见），即 CANN 包内置版本优先于镜像内 pip 安装的 cannbot-dsl；自带版本缺少上述 3 个 API。PyPI cannbot-dsl 0.8.0 wheel 中 cannbotdsl/tensor.py 含 reinterpret、cannbotdsl/ops/memcpy.py 含 relu/pad。a3 同版本包同用例通过。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) tests/python/operators/attention/test_mixed_quant_sparse_flash_mla_dsl.py::test_mixed_quant_sparse_flash_mla_dsl[auto-vs-torch_native-dsv41-decode-mixed-kv]
+     ImportError: cannot import name 'reinterpret' from 'cannbotdsl.tensor' (/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/cannbotdsl/tensor.py)
+     触发点：sgl_kernel_npu/operators/attention/mixed_quant_sparse_flash_mla_dsl.py:46 → sgl_kernel_npu/implementation/cannbot-dsl/attention/mixed_quant_sparse_flash_mla.py:54
+  2) tests/python/operators/indexer/test_quant_lightning_indexer_dsl.py::test_quant_lightning_indexer_dsl[auto-vs-torch_native-dsv41-decode]
+     ImportError: cannot import name 'relu' from 'cannbotdsl.ops.memcpy' (/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/cannbotdsl/ops/memcpy.py)
+     触发点：sgl_kernel_npu/operators/indexer/quant_lightning_indexer_dsl.py:47 → sgl_kernel_npu/implementation/cannbot-dsl/indexer/quant_lightning_indexer.py:50
+  3) tests/python/operators/indexer/test_quant_sparse_lightning_indexer_dsl.py::test_quant_sparse_lightning_indexer_dsl[auto-vs-torch_native-packed-pa-dsv41-decode]
+     ImportError: cannot import name 'pad' from 'cannbotdsl.ops.memcpy' (/usr/local/Ascend/ascend-toolkit/latest/python/site-packages/cannbotdsl/ops/memcpy.py)
+     触发点：sgl_kernel_npu/operators/indexer/quant_sparse_lightning_indexer_dsl.py:47 → sgl_kernel_npu/implementation/cannbot-dsl/indexer/quant_sparse_lightning_indexer.py:42
+  4) 仅 950(A5) 复现：PR attention/950 1 个、indexer/950 2 个，Daily 950 同 3 个；a3 同版本同用例通过（test_mixed_quant_sparse_flash_mla_dsl.py 在 attention/a3 job 中 PASSED）。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.3.0
+  export NPU_HARDWARE=950
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.3.0
+  bash scripts/prepare_kernel_tests.sh
+  pytest tests/python/operators/attention/test_mixed_quant_sparse_flash_mla_dsl.py -q -x
+  pytest tests/python/operators/indexer/test_quant_lightning_indexer_dsl.py -q -x
+  pytest tests/python/operators/indexer/test_quant_sparse_lightning_indexer_dsl.py -q -x
+【选填】【影响评估】：950 上 3 个 cannbot-dsl 用例（attention 1 + indexer 2）无法执行，阻塞 9.3.0/A5 的 DSL 算子回归；同组其余用例不受影响，a3 不受影响。
+【选填】【原因分析】：
+  - 950 上 import cannbotdsl 解析到 /usr/local/Ascend/ascend-toolkit/latest/python/site-packages（3 条 ImportError 的模块路径均指向该目录），即 CANN 包内置版本优先于镜像内 pip 版；本次 job 日志未打印 PYTHONPATH 原文，a3/950 的 PYTHONPATH 未做逐项比对。
+  - 作业内"缺失则补装 cannbot-dsl==0.8.0"的步骤未执行（a3/950 日志均无 cannbot-dsl 安装输出，即 pip show 判断为已存在）。
+  - a3 包同用例通过，说明 a3 侧解析到的 cannbotdsl 提供了这 3 个 API；950 侧自带版本与 pip 版 API 不一致（偏旧）。
+  - PyPI cannbot-dsl 0.8.0（cp312 manylinux_2_28_x86_64）wheel 内：cannbotdsl/tensor.py 含 reinterpret，cannbotdsl/ops/memcpy.py 含 relu、pad。
+  - 可选规避（未验证）：调整 sys.path 顺序使 pip 版 cannbot-dsl 优先，或移除/更新 toolkit 内置 cannbotdsl。
+【必填】【定位信息】：
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/attention/test_mixed_quant_sparse_flash_mla_dsl.py
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/indexer/test_quant_lightning_indexer_dsl.py
+  测试文件 https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/indexer/test_quant_sparse_lightning_indexer_dsl.py
+  PR 流水线(job, attention/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764374580
+  PR 流水线(job, indexer/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764373779
+  PR 流水线(job, attention/a3, 同用例通过) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764374359
+  Daily 流水线(job, 9.3.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188/job/156730880245
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1265-CANN9.3-CI失败分析-2026-12-21.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.3.0.P250；cannbot-dsl（镜像/CANN 包内已存在，补装步骤未执行，具体版本未取到）；Triton-Ascend 3.6.0.post3；PyTorch 2.15.0+cpu；torch_npu 2.15.0.dev20261120（cp312）；Python 3.12.16；镜像 cann:9.3.0.P250-950-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）；对照：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2，同用例通过）

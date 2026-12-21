@@ -1,0 +1,29 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【环境】PR #1265 run 中 mem_cache (CANN 9.2.0, 950) job 在测试步骤报 OCI runtime exec failed（ascend-docker-runtime exit status 1），无失败用例，属 self-hosted runner 容器运行时偶发。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1265，分支 ci/kernel-cann-9.3.0，commit 748c0ff；该 job 为 CANN 9.2.0 矩阵项（与本 PR 的 9.3.0 改动无关）
+【必填】【版本问题】：非版本问题（基础设施/容器运行时偶发）
+【必填】【定位人员】：待定（self-hosted runner 管理员 / CI 基础设施）
+【必填】【问题时间】：2026-12-21
+【必填】【初步结论】：runner linux-amd64-a5-1 上容器自定义运行时（/usr/local/Ascend/Ascend-Docker-Runtime/ascend-docker-runtime）exec 失败，退出码 1；job 内 FAILED/ERROR 用例行数为 0（测试未执行），Post 阶段另有 execCpToPod: listing verification did not converge for /__w/_temp after 15 attempts。建议重跑该 job 并排查 runner 侧 ascend-docker-runtime 与 /__w/_temp 挂载状态。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) 步骤 bash scripts/run_kernel_tests.sh "mem_cache" 报错：
+     ##[error]Error: failed to run script step: Error: Internal error occurred: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec "5a36ed41b3d...": OCI runtime exec failed: /usr/local/Ascend/Ascend-Docker-Runtime/ascend-docker-runtime did not terminate successfully: exit status 1: unknown
+     ##[error]Executing the custom container implementation failed. Please contact your self hosted runner administrator.
+  2) Post 阶段：##[error]Error: execCpToPod: listing verification did not converge for /__w/_temp after 15 attempts; the pod-side copy is incomplete or torn
+  3) 该 job 无 FAILED/ERROR 用例行；CANN 9.2.0 其余 47 个 group job 全部通过。
+【必填】【测试步骤】：
+  重跑该 job：gh run rerun 50787960083 --job 156764376637（或在 Actions 页面 Re-run failed jobs）
+【选填】【影响评估】：单个 job 失败，阻塞 PR 门禁（finish job 依赖全部 group job）；不影响 CANN 9.3.0 结论。
+【选填】【原因分析】：容器自定义运行时 exec 异常 + /__w/_temp 列表校验不收敛，典型为 runner 侧资源/挂载抖动；无测试失败证据。
+【必填】【定位信息】：
+  PR 流水线(job, mem_cache/9.2.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764376637
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1265-CANN9.3-CI失败分析-2026-12-21.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.2.0；Triton-Ascend 3.6.0.post3；PyTorch 2.13.0；torch_npu 2.13.0（cp312）；镜像 cann:kernel-9.2.0-a5-ubuntu22.04-py3.12
+【必填】【硬件配置】：Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1，k8s pod 模式）

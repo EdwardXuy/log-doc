@@ -1,0 +1,55 @@
+简要描述 :
+【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】CANN 9.3.0 配套 PyTorch 2.15.0 下，Triton-Ascend 3.6.0.post3 编译 npu_utils.cpp 失败（utils.py 硬编码 -std=c++17，ATen 要求 C++20），A3/950 上 27 个算子 group job 与 2 个 Daily job 阻塞，438 个用例行失败（去重后涉及 112 个测试文件）。
+
+详细描述 :
+ ============基本信息================
+【必填】【版本信息】：sgl-kernel-npu PR #1265，分支 ci/kernel-cann-9.3.0，commit 748c0ff；CANN 9.3.0.P250（2026-12-18 构建）
+【必填】【版本问题】：新版本问题（CANN 9.3.0 首次接入算子流水线后暴露；CANN 9.2.0 + PyTorch 2.13.0 无此问题）
+【必填】【定位人员】：待定（triton-ascend 组件 / CANN 9.3.0 版本配套负责人）
+【必填】【问题时间】：2026-12-21
+【必填】【初步结论】：triton-ascend 3.6.0.post3 的 triton/backends/ascend/utils.py 在 _npu_ext_build_command() 末尾硬编码 -std=c++17，无环境变量可覆盖；CANN 9.3.0 配套 PyTorch 2.15.0 的 ATen 头文件要求 C++20（ATen.h:9 #error、c10/util/intrusive_ptr.h 使用 std::strong_ordering），所有走 Triton 后端的用例在首次 JIT 编译 npu_utils 扩展时失败。需 triton-ascend 侧支持 PyTorch 2.15（C++20），或 CI 侧临时把编译标准改为 -std=c++20（未验证）。
+
+ ===========问题信息================
+【必填】【现象描述】：
+  1) 统一错误签名（438 个 FAILED 用例行，PR 219 + Daily 219）：
+     RuntimeError: Failed to compile /tmp/tmpXXXX/npu_utils.cpp, error: In file included from /tmp/tmpXXXX/npu_utils.cpp:47:
+     /usr/local/python3.12.16/lib/python3.12/site-packages/torch/include/ATen/ATen.h:9:2: error: #error C++20 or later compatible compiler is required to use ATen.
+     /usr/local/python3.12.16/lib/python3.12/site-packages/torch/include/c10/util/intrusive_ptr.h:775:27: error: 'strong_ordering' in namespace 'std' does not name a type
+     /usr/local/python3.12.16/lib/python3.12/site-packages/torch/include/c10/util/intrusive_ptr.h:775:22: note: 'std::strong_ordering' is only available from C++20 onwards
+  2) 实际编译命令（a3 与 950 一致，节选首尾）：
+     cmd=['/usr/bin/g++', '/tmp/tmpXXXX/npu_utils.cpp', '-w', '-I/usr/local/python3.12.16/include/python3.12', '-I.../triton/backends/ascend', '-I/usr/local/Ascend/cann-9.3.0.P250/pkg_inc', ..., '-I.../torch/include', '-I.../torch_npu/include', '-D_GLIBCXX_USE_CXX11_ABI=1', '-L.../torch_npu/lib', '-ltorch_npu', '-DUSE_TORCH_NPU', '-O2', '-DTRITON_CANN_910', '-std=c++17', '-shared', '-fPIC', '-o', '/tmp/tmpXXXX/npu_utils.cpython-312-aarch64-linux-gnu.so']
+  3) 影响面：PR 流水线 CANN 9.3.0 的 48 个 group job 中 28 个失败，其中 27 个由本问题导致（lora/950 的 2 个失败为 AICore 507015，见另一单；indexer/950 另有 1 个文件 pytest 段错误，见另一单）；FAILED 用例行 PR 219、Daily 219（Daily a3 110 / 950 109）。本问题去重后涉及 112 个测试文件；scripts/run_kernel_tests.sh 以 pytest -q -x 逐文件执行，受影响文件在首个失败用例处即中止，文件内其余用例未执行，因此实际未覆盖的用例多于 438 个。Daily 9.3.0 共执行 238 个文件：a3 128 通过 / 110 失败，950 123 通过 / 115 失败。
+     受影响 group（a3+950 双硬件）：activation、attention、diffusion、elementwise、hyper_conn、indexer、mamba、mem_cache、moe、norm、rope、sample、speculative；另 embedding 仅 a3 触发（test_engram_mapped_gather 在 950 上 PASSED）。
+     未受影响（9.3.0 通过）：batch_invariant、data_move、examples、matmul、multimodal、operator_framework、quant、sampler、testing_framework（a3+950），以及 embedding/950、lora/a3。
+  4) CANN 9.2.0 侧同用例通过（配套 PyTorch 2.13.0，ATen 不要求 C++20）：9.2.0 的 48 个 group job 中 47 个通过。
+【必填】【测试步骤】：
+  export CANN_VERSION=9.3.0
+  export NPU_HARDWARE=a3   # 或 950
+  # 测试镜像 cann:9.3.0.P250-{a3,950}-ubuntu22.04-py3.12（基础 CANN 镜像，已含 torch 2.15.0+cpu）
+  bash scripts/npu_ci_install_dependency.sh --cann-version 9.3.0   # torch_npu 2.15.0.dev20261120
+  bash scripts/prepare_kernel_tests.sh                             # triton-ascend==3.6.0.post3
+  pytest tests/python/operators/activation/test_fused_sigmoid_mul.py -q -x
+【选填】【影响评估】：CANN 9.3.0 算子流水线中所有含 Triton 后端的 group 全部阻塞（27/48 group job + 2/2 Daily job），无法评估 9.3.0 算子兼容性；不阻塞 CANN 9.2.0。
+【选填】【原因分析】：
+  - triton/backends/ascend/utils.py：_get_cxx()（L744）取编译器（CC 环境变量优先，其次 clang++，否则 g++），_npu_ext_build_command()（L755）末尾 L776 固定追加 ["-std=c++17", "-shared", "-fPIC", "-o", so_path]；_build_npu_ext() 内 subprocess.run(cc_cmd, capture_output=True, text=True) 返回码非 0 时抛 RuntimeError(f"Failed to compile {header_or_src_path}, error: {result.stderr},cmd={cc_cmd}")。driver.py 中 _NPU_UTILS_CFLAGS = ("-O2", )（L44），L82 用 npu_extension_fingerprint 生成缓存指纹、L92 调用 _build_npu_ext("npu_utils", ...)，均无编译标准相关开关。
+  - PyTorch 2.15.0（9.3.0 配套）ATen.h:9 显式 #error 要求 C++20；c10/util/intrusive_ptr.h 使用 std::strong_ordering。
+  - PyPI 上 triton-ascend 最新版本即 3.6.0.post3（上传时间 2026-12-15），无更新版本；该 PyPI wheel 与 CANN 9.2.0 使用的 OBS 构建 20261211215203 逐字节一致（x86_64 cp312 wheel 大小均为 363266141、成员数均为 837，utils.py CRC32=eb1ab6c8、driver.py CRC32=0368d0c9），因此不是 wheel 来源差异，触发条件是 PyTorch 2.15.0（CANN 9.2.0 配套 PyTorch 2.13.0 使用同一 wheel 全部通过）。
+  - 官方 sglang 9.3.0 镜像（swr.cn-southwest-2.myhuaweicloud.com/base_image/dockerhub/lmsysorg/sglang:cann9.3.0.P250-a3-20261221）同样安装 triton-ascend==3.6.0.post3 + PyTorch 2.15.0，未对该问题做 patch（该镜像上是否实际触发未验证）。
+  - 可选规避（均未验证）：CI 内将 -std=c++17 改为 -std=c++20（Ubuntu 22.04 自带 g++ 11.4 支持）；或改用支持 PyTorch 2.15 的 triton-ascend 版本。
+【必填】【定位信息】：
+  测试文件（示例）https://github.com/sgl-project/sgl-kernel-npu/blob/main/tests/python/operators/activation/test_fused_sigmoid_mul.py
+  PR 流水线(run) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083
+  Daily 流水线(run) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188
+  PR 流水线(job, attention/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764374580
+  PR 流水线(job, attention/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764374359
+  PR 流水线(job, norm/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764377211
+  PR 流水线(job, embedding/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083/job/156764376206
+  Daily 流水线(job, 9.3.0/950) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188/job/156730880245
+  Daily 流水线(job, 9.3.0/a3) https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188/job/156730879988
+  PyPI wheel(9.3.0 使用) https://files.pythonhosted.org/packages/d7/b2/c56f1a2d8fd6f955712b1da836e514f6d0fc453a1d552569059663d24528/triton_ascend-3.6.0.post3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_34_x86_64.whl
+  OBS wheel(9.2.0 使用) https://ascend-triton-open.obs.cn-north-4.myhuaweicloud.com/triton-ascend/20261211215203/triton_ascend-3.6.0.post3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_34_x86_64.whl
+  失败分析 https://github.com/EdwardXuy/log-doc/blob/main/SGL-Kernel-NPU-PR1265-CANN9.3-CI失败分析-2026-12-21.md
+
+ ============配置信息================
+【必填】【软件配置】：CANN 9.3.0.P250；Triton-Ascend 3.6.0.post3（同时安装依赖 triton 3.6.0）；PyTorch 2.15.0+cpu（基础镜像预装）；torch_npu 2.15.0.dev20261120（cp312）；Python 3.12.16；镜像 cann:9.3.0.P250-a3-ubuntu22.04-py3.12 / cann:9.3.0.P250-950-ubuntu22.04-py3.12（基础 CANN 镜像，作业内补装 memfabric-hybrid 1.5.0.dev20261220）
+【必填】【硬件配置】：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2）；Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）
