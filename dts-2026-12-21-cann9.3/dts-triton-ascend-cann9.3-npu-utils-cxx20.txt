@@ -1,3 +1,4 @@
+【结论更新 2026-12-24】第 4 轮验证（torch 回退 2.13.0 + 开发新 torch-npu 2.13.0.post1，已移除 patchelf）下 A 类 0 复现：PR run 51532194305 的 CANN 9.3.0 48 个 group job 中 47 通过，Daily 9.3.0 a3 全绿、950 仅剩 D 类 2 个用例。新镜像同样采用 torch 2.13.0，本单不建议提交；仅在 CANN 9.3.0 + PyTorch 2.15.0 组合下才会复现。
 简要描述 :
 【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】CANN 9.3.0 配套 PyTorch 2.15.0 下，Triton-Ascend 3.6.0.post3 编译 npu_utils.cpp 失败（utils.py 硬编码 -std=c++17，ATen 要求 C++20），A3/950 上 27 个算子 group job 与 2 个 Daily job 阻塞，438 个用例行失败（去重后涉及 112 个测试文件）。
 

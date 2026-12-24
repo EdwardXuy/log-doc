@@ -1,3 +1,4 @@
+【结论更新 2026-12-24】第 3、4 轮均未复现（CANN 9.2.0 mem_cache/950 通过），属 self-hosted runner 容器运行时偶发，本单不建议提交。第 4 轮另有 1 次 CANN 9.2.0 data_move/a3 的 pip 下载中断（incomplete-download，网络问题），同为偶发基础设施问题。
 简要描述 :
 【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【环境】PR #1265 run 中 mem_cache (CANN 9.2.0, 950) job 在测试步骤报 OCI runtime exec failed（ascend-docker-runtime exit status 1），无失败用例，属 self-hosted runner 容器运行时偶发。
 

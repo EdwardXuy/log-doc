@@ -1,3 +1,4 @@
+【结论更新 2026-12-24】自第 2 轮起已不复现（上游把 DSL 实现改为 sgl_kernel_npu/implementation/cannbot-dsl/...，不再依赖外部 cannbot_dsl 模块）；第 4 轮（PR run 51532194305）3 个用例均 PASSED，本单不建议提交。
 简要描述 :
 【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】CANN 9.3.0.P250（950/A5）下 3 个 cannbot-dsl 用例 ImportError：ascend-toolkit 自带 cannbotdsl 遮蔽镜像内 pip 版 cannbot-dsl，缺少 cannbotdsl.tensor.reinterpret / cannbotdsl.ops.memcpy.relu / cannbotdsl.ops.memcpy.pad。
 

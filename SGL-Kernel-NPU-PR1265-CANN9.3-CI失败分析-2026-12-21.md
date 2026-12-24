@@ -6,6 +6,7 @@
 - PR 流水线：<https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960083>
 - Daily 流水线（由本 PR 修改 `daily-test-kernels.yml` 触发）：<https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188>
 - 提单目录：[`dts-2026-12-21-cann9.3/`](https://github.com/EdwardXuy/log-doc/tree/main/dts-2026-12-21-cann9.3)
+- **最新验证（第 4 轮，2026-12-24）**：commit `1dd4752b`（rebase 到 upstream main `c80ddd5a`；CANN 9.3.0 改用 torch 2.13.0 + 开发新 torch-npu `2.13.0.post1`；已删除 patchelf 步骤）。PR run [51532194305](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194305)、Daily run [51532194049](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194049)：**A/B/C 全部 0 复现**，仅剩 D 类 2 个用例（lora sgemmc，950）+ 1 次 CANN 9.2.0 a3 基础设施失败（pip 下载中断）。详见 0.1 节。
 
 ---
 
@@ -29,6 +30,32 @@
 6. **A 类不是 wheel 来源差异**：CANN 9.3.0 从 PyPI 安装的 `triton-ascend 3.6.0.post3`（上传 2026-12-15）与 CANN 9.2.0 使用的 OBS 构建 `20261211215203` **逐字节一致**（x86_64 cp312 wheel 均 363266141 字节 / 837 个成员，`utils.py` CRC32=`eb1ab6c8`、`driver.py` CRC32=`0368d0c9`）。同一 wheel 在 9.2.0 + PyTorch 2.13.0 下全部通过，**触发条件是 PyTorch 2.15.0**。
 7. **PR1142 的"暂时下线用例"已同步到 9.3.0 并验证生效**：`9.3.0|a3|tests/python/operators/attention/test_paged_attention_sink_prefill.py` 在 PR 与 Daily 的 a3 job 中均被跳过（a3 attention 为 58 个文件、950 为 59 个；日志出现 `[quarantine] Skipping ... (CANN 9.3.0 a3)`）。
 8. **镜像**：本 PR 的 9.3.0 使用内网基础 CANN 镜像 `cann:9.3.0.P250-{a3,950}-ubuntu22.04-py3.12`（日构建）+ 作业内补装 `memfabric-hybrid 1.5.0.dev20261220`；`cannbot-dsl` 补装步骤被跳过（`pip show cannbot-dsl` 可见）。完整 sglang 镜像（`.../lmsysorg/sglang:cann9.3.0.P250-{950,a3}-20261221`）仅 DeepEP 模块使用，不在本算子流水线范围内。正式版镜像按要求后续另提 PR 替换。
+
+### 0.1 第 4 轮验证（2026-12-24，最新结论）
+
+**变更**（commit `1dd4752b`，分支 `ci/kernel-cann-9.3.0`，已 rebase 到 upstream main `c80ddd5a`）：
+
+- `scripts/npu_ci_install_dependency.sh` 的 `9.3.0` 分支：CANN 9.3.0 不再适配 PyTorch 2.15.0，回退为 torch 2.13.0 / torchvision 0.28.0 / torchaudio 2.11.0，torch-npu 换成开发提供的新包 `v26.3.0-pytorch2.13.0/torch_npu-2.13.0.post1`（x86_64 85.8 MB / aarch64 93.9 MB，均 HTTP 200）。
+- 删除 `pr-test-kernel-group.yml` / `daily-test-kernels.yml` 中的 patchelf 步骤（`pip install patchelf` + `patchelf --add-needed libtorch_python.so ...`）。依据：第 3 轮构建的 9.3.0/950 wheel 中 `libsgl_kernel_npu.so` 的 DT_NEEDED 为 `libc10.so / libruntime.so / libtorch_npu.so / libascendcl.so / libnnopbase.so / libtorch_cpu.so / libtorch.so / libstdc++.so.6 / libgcc_s.so.1 / libc.so.6 / ld-linux-x86-64.so.2`，**不含 `libtorch_python.so`**；388 个未定义符号中 `THP*`/`_THP*`/`torch::python` 均为 **0**（119 个 `Py*`/`_Py*` 属 CPython C-API），且四轮日志从未出现 `undefined symbol` / `cannot open shared object file`。
+
+**结果**（PR run [51532194305](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194305)；Daily run [51532194049](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194049)；`build-and-release` 的 3 个 job 当时仍在排队/执行）：
+
+| 维度 | 结果 |
+| --- | --- |
+| PR 算子流水线 | CANN 9.3.0 的 48 个 group job 中 **47 通过、1 失败**（`lora/950`）；CANN 9.2.0 的 48 个中 47 通过、1 失败（`data_move/a3`，依赖步骤） |
+| Daily | 9.3.0 a3 **全绿**（243 个文件）；9.3.0 950 在 243 个文件中 **2 个失败**；9.2.0 a3/950 通过 |
+| 失败分类（去重文件） | **A=0、B=0、C=0、D=2、其他=0** |
+| 其他 workflow | Lint、DeepEP PR 测试、Build Framework 均 success |
+
+**仍需提单的只有 D 类**（四轮均复现，与 torch 版本、patchelf 无关）：
+
+- `tests/python/operators/lora/test_sgemmc_expand.py::test_sgemmc_expand[auto-vs-torch_native-single-slice-all-ranks-dtype0]` → AICore 507015，FAILED 行当前算子 `aclnnCat`
+- `tests/python/operators/lora/test_sgemmc_shrink.py::test_sgemmc_shrink[auto-vs-torch_native-legacy-shape-dtype0]` → AICore 507015，FAILED 行当前算子 `aclnnIsFinite`
+- 仅 950 复现，a3 通过；PR lora/950 为 4 个文件中 2 个失败（[job 159288385431](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194305/job/159288385431)），Daily 950 为同样 2 个用例（[job 159260921391](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194049/job/159260921391)）。
+
+**基础设施（不提单）**：CANN 9.2.0 `data_move/a3` 在 `Set up test dependencies and install kernel wheel` 步骤失败——pip 下载 OBS `triton_ascend-3.6.0.post3` aarch64 wheel（352.1 MB）时连接中断 6 次，报 `error: incomplete-download`（pip 自述 "This is an issue with network connectivity, not pip"），无失败用例。
+
+**提单处置**：A（triton-ascend `-std=c++17` × torch 2.15.0 C++20）、B（`cannbot_dsl` ImportError）、C（`test_indexer_prologue_k_dsl.py` 段错误）、基础设施（`mem_cache/950` OCI exec）均已不复现，**不建议提交**（B/C 自第 2 轮起因上游把 DSL 实现改为 `sgl_kernel_npu/implementation/cannbot-dsl/...` 而消失）；仅 D 类提单保留，并已更新第 4 轮证据。
 
 ---
 

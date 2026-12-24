@@ -1,3 +1,4 @@
+【结论更新 2026-12-24】自第 2 轮起已不复现（上游把 DSL 实现改为 sgl_kernel_npu/implementation/cannbot-dsl/...）；第 4 轮（PR run 51532194305）test_indexer_prologue_k_dsl.py PASSED，本单不建议提交。
 简要描述 :
 【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】在 CANN 9.3.0 环境下运行 indexer/test_indexer_prologue_k_dsl.py，950 上 pytest 进程段错误（exit code 139），崩溃点为 CANN 包内置 cannbotdsl/types/_integer.py 的 __str__/__repr__；A3 同用例通过。
 
