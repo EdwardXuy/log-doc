@@ -7,6 +7,7 @@
 - Daily 流水线（由本 PR 修改 `daily-test-kernels.yml` 触发）：<https://github.com/sgl-project/sgl-kernel-npu/actions/runs/50787960188>
 - 提单目录：[`dts-2026-12-21-cann9.3/`](https://github.com/EdwardXuy/log-doc/tree/main/dts-2026-12-21-cann9.3)
 - **最新验证（第 4 轮，2026-12-24）**：commit `1dd4752b`（rebase 到 upstream main `c80ddd5a`；CANN 9.3.0 改用 torch 2.13.0 + 开发新 torch-npu `2.13.0.post1`；已删除 patchelf 步骤）。PR run [51532194305](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194305)、Daily run [51532194049](https://github.com/sgl-project/sgl-kernel-npu/actions/runs/51532194049)：**A/B/C 全部 0 复现**，仅剩 D 类 2 个用例（lora sgemmc，950）+ 1 次 CANN 9.2.0 a3 基础设施失败（pip 下载中断）。详见 0.1 节。
+- **第 5 轮变更（2026-12-24）**：commit `f20e0992` 在 PR（lora 组 `skip_tests`）与 Daily（`KERNEL_TEST_SKIP`）流水线新增临时 quarantine `9.3.0|950|tests/python/operators/lora/test_sgemmc_expand.py`、`9.3.0|950|tests/python/operators/lora/test_sgemmc_shrink.py`（注释 `AICore 507015 on arch35 (known issue, see #1151)`），使 CANN 9.3.0 算子流水线可全绿合入；kernel 修复后移除。根因跟踪见提单 `dts-2026-12-21-cann9.3/dts-MatsueYu-cann9.3-lora-sgemmc.txt` 与 [PR #1151 Known issues](https://github.com/sgl-project/sgl-kernel-npu/pull/1151)：同两个用例在 9.3.0.P031 arch35 多设备可复现 507015（隔离进程 + `ASCEND_LAUNCH_BLOCKING=1` 仍复现），故障 PC 落在 Matmul 同步路径 `SET_INTRA_BLOCK.F` / `WAIT_INTRA_BLOCK.MTE2`，**根因未确认**，kernel 排查由 LoRA/CANN maintainer 跟进；9.3.0-beta.2 arch35 通过、P250 仍复现（与 patch 版本、torch 版本无关）。
 
 ---
 
