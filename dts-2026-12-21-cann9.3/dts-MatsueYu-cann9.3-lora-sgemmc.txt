@@ -1,5 +1,7 @@
 【处置更新 2026-12-24】为使 CANN 9.3.0 算子流水线尽快上线，已按 CANN 9.2.0 的做法在 PR #1265（commit f20e0992）对这两个文件做临时 quarantine：pr-test-kernels.yml 的 lora 组 skip_tests 与 daily-test-kernels.yml 的 KERNEL_TEST_SKIP 新增 `9.3.0|950|tests/python/operators/lora/test_sgemmc_expand.py`、`9.3.0|950|tests/python/operators/lora/test_sgemmc_shrink.py`（注释 AICore 507015 on arch35, known issue, see #1151）；kernel 修复后移除。本单继续跟踪根因。
 
+【验证更新 2026-12-25】commit ab90f177（torch-npu wheel 由 2.13.0.post1 改为 2.13.0.post2，上游 post1 asset 已被删除）：quarantine 生效——PR lora/950（job 159486909010）日志出现 `[quarantine] Skipping tests/python/operators/lora/test_sgemmc_expand.py (CANN 9.3.0 950)` 与 `..._shrink.py (CANN 9.3.0 950)`，`Passed: 2, Failed: 0`；Daily 950/9.3.0（job 159457436617）`Passed: 241, Failed: 0`，无 507015。复现证据以第 4 轮（PR run 51532194305 / Daily run 51532194049）为准。
+
 简要描述 :
 【测试提单】【sgl-kernel-npu流水线】【2026-12-21日构建】【功能】在 CANN 9.3.0 环境下运行 lora/test_sgemmc_expand.py 与 test_sgemmc_shrink.py，950 报 AICore 507015（aicore error，device error type 3），a3 通过（第 4 轮验证：torch 2.13.0 + torch-npu 2.13.0.post1 仍复现）。
 
@@ -42,5 +44,5 @@
   临时 quarantine 提交 https://github.com/sgl-project/sgl-kernel-npu/pull/1265/commits/f20e0992809ddc3d63ffda43735671b7f2cd207a
 
  ============配置信息================
-【必填】【软件配置】：CANN 9.3.0.P250；Triton-Ascend 3.6.0.post3；PyTorch 2.13.0+cpu；torch_npu 2.13.0.post1（gitcode v26.3.0-pytorch2.13.0，cp312）；Python 3.12.16；镜像 cann:9.3.0.P250-950-ubuntu22.04-py3.12（第 1–2 轮为 PyTorch 2.15.0+cpu / torch_npu 2.15.0.dev20261120，现已回退）
+【必填】【软件配置】：CANN 9.3.0.P250；Triton-Ascend 3.6.0.post3；PyTorch 2.13.0+cpu；torch_npu 2.13.0.post2（gitcode v26.3.0-pytorch2.13.0，cp312；第 3–4 轮为 post1，该 asset 已被上游删除并重新发布为 post2）；Python 3.12.16；镜像 cann:9.3.0.P250-950-ubuntu22.04-py3.12（第 1–2 轮为 PyTorch 2.15.0+cpu / torch_npu 2.15.0.dev20261120，现已回退）
 【必填】【硬件配置】：Ascend 950（A5 4 卡，amd64，runner linux-amd64-a5-1）；对照：Ascend 910B（A3，aarch64，runner linux-aarch64-a3-800t-2，通过）
