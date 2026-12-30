@@ -16,7 +16,20 @@
 
 ---
 
-## 1. 精准测试的数据流：为什么必须有一个"共享的基线存放处"
+## 1. 术语：P0 / P1 / P2 / P3 分别是什么
+
+精准测试按"先观察、再动手"分四个阶段推进，编号是**阶段序号**（不是优先级）：
+
+| 阶段 | 名称 | 做什么 | 门禁行为 | 状态 |
+| --- | --- | --- | --- | --- |
+| **P0** | 每日基线 | 每天在 `main` 上全量采集覆盖率，产出"用例 → 覆盖了哪些产品代码行/函数"的映射表 `test_case_map.json`，校验通过后发布到 OBS | 不变 | **本 PR（#1259）做的就是这一段** |
+| **P1** | PR 推荐（灰度） | 每个 PR 用"diff + 基线"算出一份推荐用例清单和报告，只产出报告/artifact，供与开发对齐"该跑哪些用例" | **不变（仍跑全量）** | #1259 合入后新开 PR |
+| **P2** | 精准执行 | 打开开关后，门禁只跑推荐清单里的用例 | 只跑推荐 | 待 P1 稳定、漏报可接受 |
+| **P3** | 回放对齐 | 每天回放最近 N 个已合入 PR，输出"推荐 vs 实际"，驱动规则迭代 | — | 长期 |
+
+一句话：**P0 造数据 → P1 只看不动 → P2 才真正省时间 → P3 持续校准**。本文要解释的 OBS，就是 P0 产出、P1/P2 消费的那个"基线存放处"。
+
+## 2. 精准测试的数据流：为什么必须有一个"共享的基线存放处"
 
 ```
 [P0 每日基线]  main 上每天全量采集覆盖率 → 建 map → 校验（fail-closed）→ 发布到 OBS
@@ -54,7 +67,7 @@
 
 ---
 
-## 2. OBS 是什么（最小必要概念）
+## 3. OBS 是什么（最小必要概念）
 
 - **桶（bucket）**：命名空间，我们用 `sglang-npu`（复用，不新建）。
 - **对象 key**：桶内的路径，我们用 `kernel/coverage/{cann}/{chip}/`，所以四条腿各占一个目录：
@@ -68,7 +81,7 @@
 
 ---
 
-## 3. 那两个 secret 是什么、在 workflow 里怎么被用
+## 4. 那两个 secret 是什么、在 workflow 里怎么被用
 
 | secret 名 | 是什么 | 需要的权限 |
 | --- | --- | --- |
@@ -88,7 +101,7 @@ workflow 里的实际用法（[kernel-coverage-baseline.yml](https://github.com/
 
 ---
 
-## 4. 为什么是"这两个"名字，和 #1341 的 key 有什么区别
+## 5. 为什么是"这两个"名字，和 #1341 的 key 有什么区别
 
 | | #1341（第三方包发布） | 精准测试基线（#1259） |
 | --- | --- | --- |
@@ -108,7 +121,7 @@ workflow 里的实际用法（[kernel-coverage-baseline.yml](https://github.com/
 
 ---
 
-## 5. 为什么 PR #1259 现在就需要（而不是等 P1）
+## 6. 为什么 PR #1259 现在就需要（而不是等 P1）
 
 - **P0 的定义就是"每天产出并发布基线"**，发布链路（含 fail-closed 校验、obsutil 上传、secrets 缺失退化）已经在 #1259 里写完并验证过；缺的只是凭据。
 - **不配的后果**：基线只在 Actions artifact 里（7 天过期），P1 的 recommend job 没有稳定可下载的基线 → 精准测试停在 P0，无法进入 P1 灰度。
@@ -117,7 +130,7 @@ workflow 里的实际用法（[kernel-coverage-baseline.yml](https://github.com/
 
 ---
 
-## 6. 安全说明（如实版）
+## 7. 安全说明（如实版）
 
 **上传内容**（每条腿一个目录）：
 
@@ -134,7 +147,7 @@ workflow 里的实际用法（[kernel-coverage-baseline.yml](https://github.com/
 
 ---
 
-## 7. maintainer 需要做什么
+## 8. maintainer 需要做什么
 
 **步骤**（GitHub 侧约 1 分钟）：`Settings → Secrets and variables → Actions → New repository secret`
 
@@ -152,7 +165,7 @@ workflow 里的实际用法（[kernel-coverage-baseline.yml](https://github.com/
 
 ---
 
-## 8. FAQ
+## 9. FAQ
 
 **Q：能不能复用 #1341 的 key？**
 A：只有当那把 key 的 IAM 策略同时允许写 `sglang-npu/kernel/coverage/**` 才行（它当前写的是 `sglang` / `sgl-kernel-npu/`）。技术上可行，但建议分开（最小权限、职责分离）。若确认复用，我们改一行 env 映射。
